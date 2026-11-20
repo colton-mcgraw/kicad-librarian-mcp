@@ -61,7 +61,7 @@ class DigiKeyClient:
         products = list(data.get("ExactMatches") or [])
         seen = {p.get("ManufacturerProductNumber") for p in products}
         products += [p for p in data.get("Products") or [] if p.get("ManufacturerProductNumber") not in seen]
-        return [parse_product(p) for p in products[:limit]]
+        return [parse_product(p, self.currency) for p in products[:limit]]
 
     def get(self, part_number: str) -> list[PartRecord]:
         """Exact lookup by DigiKey or manufacturer part number."""
@@ -74,10 +74,10 @@ class DigiKeyClient:
                 return []
             raise
         p = data.get("Product")
-        return [parse_product(p)] if p else []
+        return [parse_product(p, self.currency)] if p else []
 
 
-def parse_product(p: dict) -> PartRecord:
+def parse_product(p: dict, currency: str = "") -> PartRecord:
     desc = p.get("Description") or {}
     params = {}
     for prm in p.get("Parameters") or []:
@@ -91,7 +91,7 @@ def parse_product(p: dict) -> PartRecord:
         if not sku:
             continue
         breaks = [{"qty": to_int(b.get("BreakQuantity")), "price": to_float(b.get("UnitPrice")),
-                   "currency": ""} for b in v.get("StandardPricing") or []]
+                   "currency": currency} for b in v.get("StandardPricing") or []]
         offers.append(Offer(source="digikey", sku=sku,
                             stock=to_int(v.get("QuantityAvailableforPackageType")) or stock,
                             price_breaks=breaks, url=p.get("ProductUrl") or "",

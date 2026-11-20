@@ -87,10 +87,14 @@ def _better_datasheet(a: str, b: str) -> str:
     return a if rank(a) >= rank(b) else b
 
 
+_DESC_RANK = {"digikey": 3, "mouser": 2, "lcsc": 1}
+
+
 def merge_records(records: list[PartRecord]) -> list[PartRecord]:
     """Merge records describing the same MPN from different sources."""
     by_mpn: dict[str, PartRecord] = {}
     order: list[str] = []
+    desc_rank: dict[str, int] = {}
     for r in records:
         key = norm_mpn(r.mpn)
         if not key:
@@ -100,7 +104,12 @@ def merge_records(records: list[PartRecord]) -> list[PartRecord]:
             order.append(key)
         m = by_mpn[key]
         m.manufacturer = _better(m.manufacturer, r.manufacturer)
-        m.description = _better(m.description, r.description)
+        # DigiKey's "detailed description" reads best; Mouser's is often abbreviated
+        # ("COST EFFECT PWR FACT CONT"); LCSC's is a spec dump.
+        rank = max((_DESC_RANK.get(src, 0) for src in r.sources), default=0)
+        if r.description and (not m.description or rank > desc_rank.get(key, -1)):
+            m.description = r.description
+            desc_rank[key] = rank
         m.datasheet = _better_datasheet(m.datasheet, r.datasheet)
         for attr in ("category", "package", "lifecycle", "rohs", "image"):
             if not getattr(m, attr):
