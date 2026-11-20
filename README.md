@@ -137,7 +137,8 @@ Windows:
 {
   "mcpServers": {
     "kicad-librarian": {
-      "command": "C:\\path\\to\\kicad-librarian-mcp\\.venv\\Scripts\\kicad-librarian-mcp.exe"
+      "command": "C:\\path\\to\\kicad-librarian-mcp\\.venv\\Scripts\\python.exe",
+      "args": ["-m", "kicad_librarian"]
     }
   }
 }
@@ -149,11 +150,16 @@ Linux:
 {
   "mcpServers": {
     "kicad-librarian": {
-      "command": "/path/to/kicad-librarian-mcp/.venv/bin/kicad-librarian-mcp"
+      "command": "/path/to/kicad-librarian-mcp/.venv/bin/python",
+      "args": ["-m", "kicad_librarian"]
     }
   }
 }
 ```
+
+Launching through the venv's Python (rather than `kicad-librarian-mcp.exe`) matters on
+Windows: a running `.exe` is locked, so `pip install -e .` fails while Claude Desktop is
+open. pip never rewrites `python.exe`, so updates install cleanly.
 
 Restart Claude Desktop, then ask: *"Run library_status and audit my libraries."*
 
