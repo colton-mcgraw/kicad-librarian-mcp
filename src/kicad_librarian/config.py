@@ -43,6 +43,8 @@ FIELD_ALIASES = {
 
 # Category -> keywords. Matched against description, keywords, value,
 # reference prefix and distributor category. Users override in config.toml.
+# Names must not clash with KiCad's stock libraries (which include "Analog",
+# "Interface", "Sensor", "Connector", "Diode", "LED", "power" ...).
 DEFAULT_CATEGORIES: dict[str, list[str]] = {
     "Resistors": ["resistor", "ref:R", "res ", "thick film", "thin film"],
     "Capacitors": ["capacitor", "ref:C", "mlcc", "electrolytic", "tantalum"],
@@ -54,11 +56,11 @@ DEFAULT_CATEGORIES: dict[str, list[str]] = {
               "power management", "voltage reference", "load switch"],
     "Microcontrollers": ["microcontroller", "mcu", "soc", "esp32", "stm32",
                          "rp2040", "atmega", "nrf52"],
-    "Interface": ["usb", "uart", "can transceiver", "rs-485", "rs485",
+    "Interface_ICs": ["usb", "uart", "can transceiver", "rs-485", "rs485",
                   "level shifter", "ethernet phy", "i2c", "interface"],
     "Sensors": ["sensor", "accelerometer", "gyroscope", "temperature",
                 "humidity", "pressure", "imu", "hall"],
-    "Analog": ["op amp", "opamp", "operational amplifier", "comparator",
+    "Analog_ICs": ["op amp", "opamp", "operational amplifier", "comparator",
                "adc", "dac", "amplifier"],
     "Memory": ["eeprom", "flash", "sram", "fram", "memory"],
     "Connectors": ["connector", "header", "receptacle", "socket", "terminal block",

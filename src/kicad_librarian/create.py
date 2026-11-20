@@ -7,7 +7,7 @@ import inspect
 from . import fpgen, sexpr
 from .footprints import FootprintLib, load_footprint
 from .kicad_cli import check_footprint_lib, check_symbol_lib
-from .library import Librarian, LibraryError
+from .library import Librarian, LibraryError, restart_note
 from .sexpr import Sym
 from .symbols import safe_symbol_name
 from .symgen import build_symbol
@@ -59,6 +59,8 @@ def create_symbol(lib: Librarian, library: str, name: str, pins: list[dict], *, 
     sl.add_symbol(node, overwrite=overwrite)
     lib.save_symbol_lib(sl)
     result.update(status="created", libraries=actions, validation=check_symbol_lib(cfg, sl.path))
+    if note := restart_note(actions):
+        result["kicad_note"] = note
     return result
 
 
@@ -96,6 +98,8 @@ def create_footprint(lib: Librarian, library: str, package: str, params: dict, *
     fl.write(fp_name, tree, lib.cfg.library_root)
     result.update(status="created", libraries=actions,
                   validation=check_footprint_lib(lib.cfg, fl.path))
+    if note := restart_note(actions):
+        result["kicad_note"] = note
     return result
 
 

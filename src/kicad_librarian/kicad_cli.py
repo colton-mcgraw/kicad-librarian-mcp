@@ -60,6 +60,9 @@ def check_footprint_lib(cfg: Config, path: Path) -> dict:
     if not cli:
         return {"checked_with": None, "ok": None,
                 "message": "kicad-cli not found; set kicad_cli in the config"}
+    if Path(path).is_dir() and not any(Path(path).glob("*.kicad_mod")):
+        # kicad-cli refuses to "convert" an empty library; KiCad itself loads it fine.
+        return {"checked_with": cli, "ok": True, "message": "empty library (no footprints yet)"}
     with tempfile.TemporaryDirectory() as d:
         ok, out = upgrade_footprint_lib(cli, Path(path), Path(d) / "check.pretty")
     return {"checked_with": cli, "ok": ok, "message": out[-2000:]}

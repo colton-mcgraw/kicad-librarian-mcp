@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from collections import defaultdict
 from pathlib import Path
@@ -151,6 +152,12 @@ class Librarian:
         actions = []
         sym_e = self.find_entry("symbol", category)
         fp_e = self.find_entry("footprint", category)
+        for e in (sym_e, fp_e):
+            if e is not None and not self.is_writable(e):
+                raise LibraryError(
+                    f"'{category}' is already the name of a {e.kind} library outside library_root "
+                    f"({e.uri}), probably one of KiCad's stock libraries. Pick another name, "
+                    f"e.g. '{category}_ICs' or 'My_{category}'.")
         root = self.cfg.library_root
         sym_path = sym_e.path if sym_e else root / self.cfg.symbols_subdir / f"{category}.kicad_sym"
         fp_path = fp_e.path if fp_e else root / self.cfg.footprints_subdir / f"{category}.pretty"
@@ -174,8 +181,51 @@ class Librarian:
                         t.save(root)
         if not dry_run:
             self.refresh()
-        return {"symbol_library": str(sym_path), "footprint_library": str(fp_path),
-                "actions": actions}
+        out = {"symbol_library": str(sym_path), "footprint_library": str(fp_path),
+               "actions": actions}
+        if note := restart_note(actions):
+            out["kicad_note"] = note
+        return out
+
+    def unregistered_libraries(self) -> list[dict]:
+        """Libraries in library_root/symbols and /footprints that no library table lists,
+        e.g. because KiCad overwrote the global table with its older in-memory copy."""
+        root = self.cfg.library_root
+        if root is None:
+            return []
+        known = {(e.kind, _canon(e.path)) for e in self.entries}
+        found = []
+        for kind, sub, pattern in (("symbol", self.cfg.symbols_subdir, "*.kicad_sym"),
+                                   ("footprint", self.cfg.footprints_subdir, "*.pretty")):
+            d = root / sub
+            if not d.is_dir():
+                continue
+            for p in sorted(d.glob(pattern)):
+                if (kind, _canon(p)) not in known:
+                    found.append({"kind": kind, "nickname": p.stem if kind == "symbol" else p.name[:-7],
+                                  "path": str(p)})
+        return found
+
+    def register_libraries(self, dry_run: bool = True) -> dict:
+        """Register every unregistered library found under library_root."""
+        missing = self.unregistered_libraries()
+        actions, skipped = [], []
+        for m in missing:
+            if self.find_entry(m["kind"], m["nickname"]) is not None:
+                skipped.append(f"{m['kind']} '{m['nickname']}': nickname already used by another path")
+                continue
+            actions.append(f"register {m['kind']} library '{m['nickname']}' in global table")
+            if not dry_run:
+                t = global_table(self.cfg, m["kind"])  # type: ignore[arg-type]
+                t.add(m["nickname"], to_kicad_uri(Path(m["path"]), self.cfg),
+                      descr=f"{m['nickname']} (managed by kicad-librarian)")
+                t.save(self.cfg.library_root)
+        if not dry_run:
+            self.refresh()
+        out = {"status": "dry_run" if dry_run else "registered", "actions": actions, "skipped": skipped}
+        if not dry_run and (note := restart_note(actions)):
+            out["kicad_note"] = note
+        return out
 
     # ---------------------------------------------------------- lookups
     def find_by_field(self, key: str, val: str) -> list[SymbolInfo]:
@@ -193,6 +243,26 @@ class Librarian:
             if v:
                 groups[v].append(f"{s.library}:{s.name}")
         return {k: v for k, v in groups.items() if len(v) > 1}
+
+
+RESTART_NOTE = (
+    "KiCad reads its library tables only at startup: restart KiCad to see the new "
+    "library. Until then, don't change anything in Preferences > Manage Symbol/Footprint "
+    "Libraries and click OK: KiCad would save its older copy of the table and drop the new "
+    "entry (library_status reports such libraries; register_libraries puts them back)."
+)
+
+
+def restart_note(actions: list[str]) -> str | None:
+    return RESTART_NOTE if any(a.startswith("register ") for a in actions) else None
+
+
+def _canon(p: Path) -> str:
+    try:
+        p = Path(p).resolve()
+    except OSError:
+        p = Path(p)
+    return os.path.normcase(str(p))
 
 
 def _norm(s: str) -> str:

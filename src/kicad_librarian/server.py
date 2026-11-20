@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import os
 import logging
 import traceback
 from pathlib import Path
@@ -46,8 +47,12 @@ Ground rules:
 - Prefer dry_run=True first for imports and enrichment and show the user the plan.
 - Mouser allows 1,000 calls/day: don't loop search_parts over many parts needlessly.
 - Every write is backed up under <library_root>/.librarian-backups/.
-- KiCad caches libraries: after changes, the user may need to reopen the
-  symbol/footprint editor (or restart KiCad if a new library was registered).
+- KiCad 10 has no API to reload libraries. New parts in an existing library show up
+  when the symbol chooser / footprint browser is reopened. A newly registered library
+  needs a KiCad restart: relay the kicad_note returned by the tool. If library_status
+  reports unregistered libraries (KiCad overwrote its table), offer register_libraries.
+- The server reloads itself when its code changes; no Claude Desktop restart is needed
+  for updates (library_status shows server_reloads).
 """
 
 mcp = MCPServer("kicad-librarian", instructions=INSTRUCTIONS, version=__version__)
@@ -106,11 +111,19 @@ def library_status() -> dict:
     for e in lib.entries:
         if not e.path.exists():
             warnings.append(f"{e.kind} library '{e.nickname}' points to a missing path: {e.uri}")
+    unregistered = lib.unregistered_libraries()
+    if unregistered:
+        warnings.append(
+            "Libraries under library_root are not in KiCad's library tables (KiCad may have "
+            "overwritten the table while it was open): "
+            + ", ".join(f"{u['kind']} '{u['nickname']}'" for u in unregistered)
+            + ". register_libraries adds them back.")
     if cfg.library_root and not user_sym:
         warnings.append(f"No registered symbol libraries are under library_root ({cfg.library_root}).")
     return {
         "warnings": warnings,
         "version": __version__,
+        "server_reloads": max(0, int(os.environ.get("KICAD_LIBRARIAN_GENERATION", "1")) - 1),
         "config_file": str(cfg.config_path),
         "config_exists": bool(cfg.config_path and cfg.config_path.exists()),
         "library_root": str(cfg.library_root) if cfg.library_root else None,
@@ -246,6 +259,13 @@ def create_category_library(category: str, dry_run: bool = False) -> dict:
     if not category.replace("_", "").replace("-", "").isalnum():
         raise LibraryError("category names may contain only letters, digits, '_' and '-'")
     return _lib().ensure_category_libs(category, dry_run=dry_run)
+
+
+@tool
+def register_libraries(dry_run: bool = True) -> dict:
+    """Register libraries that exist under library_root but are missing from KiCad's global
+    library tables (library_status lists them). Dry run by default."""
+    return _lib().register_libraries(dry_run=dry_run)
 
 
 @tool
@@ -424,7 +444,15 @@ def set_footprint_model(footprint: str, model: str, offset: list[float] | None =
 
 
 def main() -> None:
-    mcp.run()
+    """Entry point. By default a supervisor runs the server in a child process and
+    restarts it when the code changes; ``--serve`` (or KICAD_LIBRARIAN_NO_RELOAD=1)
+    runs the server directly."""
+    import sys
+    if "--serve" in sys.argv[1:] or os.environ.get("KICAD_LIBRARIAN_NO_RELOAD"):
+        mcp.run()
+        return
+    from .supervisor import run_supervised
+    sys.exit(run_supervised())
 
 
 if __name__ == "__main__":
