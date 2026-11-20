@@ -24,6 +24,8 @@ from .search import search_footprints, search_symbols
 from .symbols import pin_list
 from . import create as creator
 from . import live
+from . import projects
+from .kicad_cli import check_board_file
 
 INSTRUCTIONS = """\
 Tools for managing the user's KiCad 10 part libraries (symbols, footprints, 3D models).
@@ -58,6 +60,13 @@ Ground rules:
   to find parts missing MPN/manufacturer, footprints that changed in the library, and parts
   whose library symbol has newer fields; select_board_parts highlights them for the user.
   board_bom(pricing=True) looks up every line at the distributors: mind Mouser's daily limit.
+- Project setup: profiles (list_profiles/get_profile) hold design rules, presets, net
+  classes, stackup, text variables and custom DRC rules; starters exist for JLCPCB and
+  PCBWay. compare_project shows differences, apply_profile writes them (dry run first),
+  new_project starts a project, save_template makes a KiCad template. Settings are written
+  to the project files only while the project is closed in KiCad; sections KiCad's API can
+  set are applied live when it's open. Fab limits change: when building a profile from a fab,
+  read its current capabilities page and cite it in `source`.
 - The server reloads itself when its code changes; no Claude Desktop restart is needed
   for updates (library_status shows server_reloads).
 """
@@ -506,6 +515,94 @@ def select_board_parts(references: list[str]) -> dict:
     see them, e.g. the parts check_board flagged. Wildcards allowed: ["U*", "C12"]."""
     _, board = live.connect()
     return live.select_refs(board, references)
+
+
+# ------------------------------------------------------------------ project setup profiles
+@tool
+def list_profiles() -> list[dict]:
+    """Project setup profiles: built-in fab starters (JLCPCB, PCBWay) and the user's own."""
+    return projects.list_profiles()
+
+
+@tool
+def get_profile(name: str) -> dict:
+    """Full contents of a profile: board/stackup, design rules, presets, net classes,
+    defaults, text variables, custom DRC rules. All lengths in mm."""
+    return projects.load_profile(name)
+
+
+@tool
+def save_profile(profile: dict, overwrite: bool = False) -> dict:
+    """Save a profile to the user's profile folder. Shape (all lengths mm):
+    {name, description, source,
+     board: {copper_layers, thickness, copper_outer_um, copper_inner_um, finish, mask_color,
+             silk_color, stackup: [{type: core|prepreg, thickness, material, epsilon_r}]},
+     rules: {min_clearance, min_track_width, min_via_diameter, min_through_hole_diameter,
+             min_via_annular_width, min_hole_clearance, min_hole_to_hole,
+             min_copper_edge_clearance, min_silk_clearance, min_text_height, ...},
+     presets: {track_widths: [..], vias: [[diameter, drill]..], diff_pairs: [[w, gap, via_gap]..]},
+     defaults: {silk_line_width, silk_text_size_h, ...},
+     netclasses: [{name, clearance, track_width, via_diameter, via_drill, diff_pair_width,
+                   diff_pair_gap, patterns: ["GND", "+*"]}],
+     text_variables: {COMPANY: "..."}, custom_rules: "(rule ...)"}
+    To change a built-in profile, get_profile it, edit, and save under a new name."""
+    return projects.save_profile(profile, overwrite=overwrite)
+
+
+@tool
+def capture_profile(project: str, name: str, save: bool = False, overwrite: bool = False) -> dict:
+    """Read a project's setup (path to its folder or .kicad_pro) into a profile. save=True
+    stores it in the user's profiles."""
+    prof = projects.capture(projects.find_project(project), name)
+    out = {"profile": prof}
+    if save:
+        out["saved"] = projects.save_profile(prof, overwrite=overwrite)
+    return out
+
+
+@tool
+def compare_project(project: str, profile: str) -> dict:
+    """Differences between a project's saved setup and a profile."""
+    return projects.compare(projects.find_project(project), projects.load_profile(profile))
+
+
+@tool
+def apply_profile(project: str, profile: str, sections: list[str] | None = None,
+                  dry_run: bool = True) -> dict:
+    """Apply a profile to a project. sections: any of rules, presets, defaults, netclasses,
+    text_variables, custom_rules, board (default: all the profile has). Files are changed only
+    while the project is closed in KiCad (with backups); if it's open, sections KiCad's API
+    supports are set live and the rest are reported as skipped. Dry run by default."""
+    cfg = load_config()
+    pro = projects.find_project(project)
+    res = projects.apply(pro, projects.load_profile(profile), cfg, sections, dry_run)
+    if res.get("status") == "applied" and pro.with_suffix(".kicad_pcb").exists():
+        res["validation"] = check_board_file(cfg, pro.with_suffix(".kicad_pcb"))
+    return res
+
+
+@tool
+def new_project(directory: str, name: str, profile: str, dry_run: bool = True) -> dict:
+    """Create <directory>/<name>/ with a project, empty schematic and board set up from a
+    profile (rules, presets, net classes, stackup, custom rules). Dry run by default."""
+    cfg = load_config()
+    res = projects.new_project(directory, name, projects.load_profile(profile), dry_run)
+    if res["status"] == "created":
+        res["validation"] = check_board_file(cfg, Path(res["project"]).with_suffix(".kicad_pcb"))
+    return res
+
+
+@tool
+def save_template(profile: str, template_name: str | None = None, dry_run: bool = True,
+                  overwrite: bool = False) -> dict:
+    """Write a profile as a KiCad project template in the user template folder, so it shows
+    up in File > New Project from Template. Dry run by default."""
+    cfg = load_config()
+    res = projects.save_template(projects.load_profile(profile), cfg, template_name, dry_run, overwrite)
+    if res["status"] == "created":
+        tdir = Path(res["template"])
+        res["validation"] = check_board_file(cfg, next(tdir.glob("*.kicad_pcb")))
+    return res
 
 
 def main() -> None:
