@@ -5,7 +5,7 @@ import symbols/footprints/3D models from LCSC, keep every part tagged with MPN,
 manufacturer and distributor part numbers, and keep one-library-per-category
 libraries organised.
 
-Status: **phase 1** – local library tools + LCSC. Mouser and DigiKey come next.
+Status: **phase 2** – local library tools, LCSC import, Mouser + DigiKey lookups and datasheets.
 
 ## What it can do
 
@@ -23,7 +23,12 @@ Status: **phase 1** – local library tools + LCSC. Mouser and DigiKey come next
 | `create_category_library` | New symbol + footprint library, registered in KiCad | yes |
 | `validate_library` | Load-check a library with `kicad-cli` | – |
 | `search_lcsc` | Search LCSC/JLCPCB (stock, price, basic/extended) | – |
-| `import_from_lcsc` | Import symbol + footprint + 3D model into the right category | yes |
+| `import_from_lcsc` | Import symbol + footprint + 3D model into the right category, then fill details from distributors | yes |
+| `search_parts` | Search LCSC, Mouser and DigiKey at once; results merged by MPN | – |
+| `get_part` | Exact lookup by MPN or any distributor number, full parameters + datasheet | – |
+| `match_part` | Is this part already in my libraries? Exact match or close MPN variants | – |
+| `enrich_symbol` | Fill manufacturer, description, datasheet and LCSC/Mouser/DigiKey numbers | yes |
+| `fetch_datasheet` | Download a datasheet PDF and return the text of chosen pages | cache only |
 
 Safety:
 
@@ -63,6 +68,22 @@ Then copy `examples/config.toml` to
 * Linux: `~/.config/kicad-librarian/config.toml`
 
 and set `library_root` to the folder holding your category libraries.
+
+### Distributor keys (optional)
+
+LCSC works without a key. For Mouser and DigiKey add keys to the `[mouser]` and
+`[digikey]` sections of the config (see `examples/config.toml`), or set
+`MOUSER_API_KEY`, `DIGIKEY_CLIENT_ID` and `DIGIKEY_CLIENT_SECRET`.
+
+* **Mouser:** sign in to My Mouser and fill in the [Search API request form](https://www.mouser.com/api-search/).
+  The key arrives by email. Limits: 30 calls/minute, 1,000/day.
+* **DigiKey:** at [developer.digikey.com](https://developer.digikey.com/) create an
+  organization and a **production** app (sandbox apps return fake data), and subscribe it
+  to *Product Information V4*. Copy its client ID and secret. Use any callback URL,
+  e.g. `https://localhost`. Only the 2-legged flow is used, so no browser login is needed.
+
+`library_status` shows which distributors are configured. Responses are cached for
+24 hours to stay inside the daily quotas.
 
 ### Claude Desktop
 
@@ -105,6 +126,8 @@ in the config.
 * "Find a 3.3V LDO on LCSC that's a basic part in SOT-223 and add it to my libraries."
 * "Audit my libraries and fill in missing manufacturers from the MPNs."
 * "Move every connector that ended up in Misc into Connectors."
+* "Fill in Mouser and DigiKey numbers for everything in my Power library."
+* "Read the NCP1608 datasheet and check the symbol's pinout against it."
 
 ## Development
 
@@ -118,6 +141,7 @@ Tests use a fake KiCad config directory and never touch real libraries.
 ## Licensing
 
 GPL-2.0 (see LICENSE). LCSC import runs [easyeda2kicad](https://github.com/uPesy/easyeda2kicad.py)
-(AGPL-3.0) as a separate process; it is not linked into this code. LCSC search
+(AGPL-3.0) as a separate process; it is not linked into this code. PDF text uses
+[pypdf](https://github.com/py-pdf/pypdf) (BSD). LCSC search
 uses the community [jlcsearch](https://jlcsearch.tscircuit.com) index. Both rely
 on unofficial endpoints that may change.

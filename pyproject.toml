@@ -13,6 +13,7 @@ dependencies = [
     "mcp>=2.3,<3",
     # AGPL-3.0 converter, only ever run as a separate process (python -m easyeda2kicad)
     "easyeda2kicad>=1.0.1",
+    "pypdf>=4",
 ]
 
 [project.optional-dependencies]

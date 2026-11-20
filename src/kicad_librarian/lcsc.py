@@ -112,7 +112,7 @@ def _rename_field(node: list, old: str, new: str) -> None:
 
 def import_part(lib: Librarian, lcsc_id: str, category: str | None = None,
                 overwrite: bool = False, dry_run: bool = False,
-                converted_dir: Path | None = None) -> dict:
+                converted_dir: Path | None = None, enrich: bool = True) -> dict:
     """Import an LCSC part into the category libraries.
 
     ``converted_dir`` lets tests (or a retry) supply existing converter output
@@ -181,7 +181,7 @@ def import_part(lib: Librarian, lcsc_id: str, category: str | None = None,
             if dup:
                 return {"status": "already_in_library", "reason": f"MPN {mpn} exists",
                         "matches": [s.as_dict(cfg) for s in dup],
-                        "hint": "use update_symbol_fields to add the LCSC number to it"}
+                        "hint": "use enrich_symbol or update_symbol_fields to add the LCSC number to it"}
 
         suggestions = classify(cfg.categories, description=info.description,
                                keywords=info.keywords, value=info.properties.get("Value", ""),
@@ -254,7 +254,15 @@ def import_part(lib: Librarian, lcsc_id: str, category: str | None = None,
         sym_lib.add_symbol(node, overwrite=overwrite)
         lib.save_symbol_lib(sym_lib)
         check = check_symbol_lib(cfg, sym_lib.path)
+        enrichment = None
+        if enrich:
+            try:
+                from .parts import enrich_symbol
+                enrichment = enrich_symbol(lib, f"{category}:{new_name}", dry_run=False)
+            except Exception as e:  # noqa: BLE001 - enrichment is best effort
+                enrichment = {"status": "failed", "error": f"{type(e).__name__}: {e}"}
         plan.update(status="imported", libraries=libs["actions"], validation=check,
+                    enrichment=enrichment,
                     notes=notes + ["KiCad caches libraries: if the new part doesn't show up, "
                                    "reopen the Symbol Editor / Footprint Editor, or restart KiCad "
                                    "if new libraries were registered."],

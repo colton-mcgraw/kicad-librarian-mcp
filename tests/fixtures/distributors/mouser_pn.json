@@ -1,0 +1,15 @@
+{"Errors": [], "SearchResults": {"NumberOfResult": 1, "Parts": [{
+  "Availability": "2,345 In Stock", "AvailabilityInStock": "2345",
+  "Category": "Power Factor Correction - PFC",
+  "DataSheetUrl": "https://www.mouser.com/datasheet/2/308/NCP1608_D-1773587.pdf",
+  "Description": "Power Factor Correction - PFC PFC CONTROLLER CRM",
+  "ImagePath": "https://www.mouser.com/images/onsemi/images/SOIC_8_t.jpg",
+  "LifecycleStatus": null, "Manufacturer": "onsemi", "ManufacturerPartNumber": "NCP1608BDR2G",
+  "Min": "1", "MouserPartNumber": "863-NCP1608BDR2G",
+  "PriceBreaks": [{"Quantity": 1, "Price": "$0.98", "Currency": "USD"},
+                  {"Quantity": 2500, "Price": "$0.381", "Currency": "USD"}],
+  "ProductAttributes": [{"AttributeName": "Packaging", "AttributeValue": "Reel"},
+                        {"AttributeName": "Packaging", "AttributeValue": "Cut Tape"},
+                        {"AttributeName": "Package / Case", "AttributeValue": "SOIC-8"}],
+  "ProductDetailUrl": "https://www.mouser.com/ProductDetail/onsemi/NCP1608BDR2G",
+  "ROHSStatus": "RoHS Compliant"}]}}

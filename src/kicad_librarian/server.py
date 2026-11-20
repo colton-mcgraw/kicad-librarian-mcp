@@ -13,6 +13,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from . import __version__, lcsc
 from .audit import audit
+from .distributors import available_sources, get_part as dist_get_part, search_parts as dist_search
+from .parts import download_pdf, enrich_symbol as do_enrich, match_part as do_match, read_pdf_text
 from .classify import classify
 from .config import kicad_config_dir, load_config, root_var_defined
 from .kicad_cli import check_footprint_lib, check_symbol_lib, find_kicad_cli
@@ -31,7 +33,11 @@ Ground rules:
   suggestions returned by import_from_lcsc, and ask the user when unsure.
 - Every part should carry MPN, Manufacturer and distributor part numbers
   (LCSC, Mouser, DigiKey) as symbol fields.
-- Prefer dry_run=True first for imports and show the user the plan.
+- Typical flow for "add part X": match_part -> get_part (all distributors) ->
+  import_from_lcsc if LCSC has it, otherwise create/reuse symbol + footprint ->
+  enrich_symbol to fill distributor numbers. Use fetch_datasheet to check pinouts.
+- Prefer dry_run=True first for imports and enrichment and show the user the plan.
+- Mouser allows 1,000 calls/day: don't loop search_parts over many parts needlessly.
 - Every write is backed up under <library_root>/.librarian-backups/.
 - KiCad caches libraries: after changes, the user may need to reopen the
   symbol/footprint editor (or restart KiCad if a new library was registered).
@@ -109,6 +115,7 @@ def library_status() -> dict:
         "field_names": cfg.fields,
         "required_fields": cfg.required_fields,
         "user_symbol_libraries": [e.nickname for e in user_sym],
+        "distributors": available_sources(cfg),
         "categories_configured": sorted(cfg.categories),
     }
 
@@ -292,9 +299,68 @@ def import_from_lcsc(lcsc_id: str, category: str | None = None, dry_run: bool = 
                      overwrite: bool = False) -> dict:
     """Import an LCSC part (symbol, footprint, 3D model from EasyEDA) into the user's category
     library. Checks for duplicates by LCSC number and MPN first. If category is omitted, it is
-    chosen automatically when clear, otherwise suggestions are returned. Defaults to a dry run:
-    show the plan to the user, then call again with dry_run=False."""
+    chosen automatically when clear, otherwise suggestions are returned. After importing, it
+    fills description, manufacturer datasheet and Mouser/DigiKey numbers from the configured
+    distributors. Defaults to a dry run: show the plan to the user, then call again with
+    dry_run=False."""
     return lcsc.import_part(_lib(), lcsc_id, category, overwrite=overwrite, dry_run=dry_run)
+
+
+Source = Literal["lcsc", "mouser", "digikey"]
+
+
+@tool
+def search_parts(query: str, sources: list[Source] | None = None, limit: int = 10) -> dict:
+    """Search LCSC, Mouser and DigiKey at once (only the configured ones) by keyword or part
+    number. Results are merged by MPN: one record per part with description, datasheet,
+    parameters, and an offer (part number, stock, price breaks) per distributor."""
+    return dist_search(load_config(), query, sources, limit)
+
+
+@tool
+def get_part(part_number: str, sources: list[Source] | None = None) -> dict:
+    """Exact lookup of one part by MPN or any distributor part number (e.g. 'C46220',
+    '863-NCP1608BDR2G', 'NCP1608BDR2GOSCT-ND'), merged across distributors, with full
+    parametric data and the manufacturer datasheet URL when available."""
+    return dist_get_part(load_config(), part_number, sources)
+
+
+@tool
+def match_part(mpn: str = "", lcsc: str = "", mouser: str = "", digikey: str = "") -> dict:
+    """Is this part already in the user's libraries? Exact match on MPN or distributor
+    numbers, otherwise symbols with a closely related MPN (packaging / grade variants).
+    verdict: in_library | possible_variant | not_found."""
+    return do_match(_lib(), mpn, lcsc, mouser, digikey)
+
+
+@tool
+def enrich_symbol(lib_id: str, dry_run: bool = True, overwrite: bool = False,
+                  sources: list[Source] | None = None) -> dict:
+    """Fill a symbol's Manufacturer, Description, Datasheet and LCSC/Mouser/DigiKey numbers
+    from distributor data, looked up by its MPN. Only empty fields (and placeholder datasheet
+    links) are filled unless overwrite=True. Dry run by default: show the changes first."""
+    return do_enrich(_lib(), lib_id, overwrite=overwrite, dry_run=dry_run, sources=sources)
+
+
+@tool
+def fetch_datasheet(url: str = "", part_number: str = "", pages: str = "1-5",
+                    max_chars: int = 30000) -> dict:
+    """Download a datasheet PDF (by URL, or found via get_part for a part number), cache it
+    locally, and return the text of the requested pages (e.g. '1-3,8'). Use it to read pinouts,
+    package drawings and specs when creating or checking a part."""
+    cfg = load_config()
+    if not url:
+        if not part_number:
+            raise LibraryError("give a url or a part_number")
+        found = dist_get_part(cfg, part_number)
+        part = found["part"]
+        if not part or not part.get("datasheet"):
+            raise LibraryError(f"no datasheet URL found for {part_number}: {found.get('errors') or ''}")
+        url = part["datasheet"]
+    path = download_pdf(url, cfg.cache_dir or Path.home() / ".kicad-librarian-cache")
+    out = read_pdf_text(path, pages, max_chars)
+    out.update(url=url, path=str(path))
+    return out
 
 
 def main() -> None:
