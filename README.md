@@ -22,6 +22,7 @@ generating symbols and footprints from datasheet data.
 | `update_symbol_fields` | Set MPN, Manufacturer, distributor IDs, datasheet, … | yes |
 | `move_symbol` | Move a symbol to another category library | yes |
 | `create_category_library` | New symbol + footprint library, registered in KiCad | yes |
+| `register_libraries` | Re-register libraries under `library_root` that dropped out of KiCad's tables | yes |
 | `validate_library` | Load-check a library with `kicad-cli` | – |
 | `search_lcsc` | Search LCSC/JLCPCB (stock, price, basic/extended) | – |
 | `import_from_lcsc` | Import symbol + footprint + 3D model into the right category, then fill details from distributors | yes |
@@ -41,10 +42,31 @@ Safety:
 * Imports default to `dry_run=True` so Claude shows you the plan first.
 * After importing, the file is load-checked with `kicad-cli` when available.
 
-KiCad caches libraries. After a change, reopen the Symbol/Footprint editor to see
-it; if a **new library** was registered, restart KiCad. Avoid having
-*Preferences → Manage Symbol Libraries* open while the server registers a new
-library, since KiCad would overwrite the table when you press OK.
+### Getting KiCad to see changes
+
+KiCad 10's API has no way to reload libraries, so:
+
+* **New or changed parts in an existing library** show up the next time you open the
+  symbol chooser or footprint browser. KiCad notices the file changed.
+* **A new library** needs a KiCad restart, because KiCad reads its library tables only at
+  startup. To avoid this, create all your category libraries up front
+  (`create_category_library` for each one), and restart KiCad once.
+* If KiCad is open when a library is registered, and you then change something in
+  *Preferences → Manage Symbol/Footprint Libraries* and press OK, KiCad saves its older
+  copy of the table and drops the new entry. `library_status` warns about libraries
+  that went missing like this, and `register_libraries` puts them back.
+
+Category names must not clash with KiCad's stock libraries (`Analog`, `Interface`,
+`Sensor`, `Connector`, …). The defaults use `Analog_ICs` and `Interface_ICs` for that reason.
+
+### Updating the server
+
+`kicad-librarian-mcp` runs the actual server as a child process and restarts it
+when the code changes. After `git pull` (and `pip install -e .` if dependencies
+changed), the next tool call uses the new code, with no Claude Desktop restart.
+`library_status` shows `server_reloads`. Changes to `supervisor.py` itself still need
+a full Claude Desktop restart (quit it from the tray icon). Set
+`KICAD_LIBRARIAN_NO_RELOAD=1` to run the server without the supervisor.
 
 ## Why files, not the KiCad IPC API?
 

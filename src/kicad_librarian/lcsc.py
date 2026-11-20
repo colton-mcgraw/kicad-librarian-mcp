@@ -263,8 +263,8 @@ def import_part(lib: Librarian, lcsc_id: str, category: str | None = None,
                 enrichment = {"status": "failed", "error": f"{type(e).__name__}: {e}"}
         plan.update(status="imported", libraries=libs["actions"], validation=check,
                     enrichment=enrichment,
-                    notes=notes + ["KiCad caches libraries: if the new part doesn't show up, "
-                                   "reopen the Symbol Editor / Footprint Editor, or restart KiCad "
-                                   "if new libraries were registered."],
+                    notes=notes + [libs.get("kicad_note") or
+                                   "The part shows up in KiCad the next time the symbol chooser or "
+                                   "footprint browser is opened; no restart needed."],
                     converter_log=log[-1000:])
         return plan
