@@ -29,8 +29,8 @@ def find_kicad_cli(cfg: Config) -> str | None:
 
 def _run(cli: str, args: list[str], timeout: int = 120) -> tuple[int, str]:
     flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0  # type: ignore[attr-defined]
-    p = subprocess.run([cli, *args], capture_output=True, text=True, timeout=timeout,
-                       creationflags=flags)
+    p = subprocess.run([cli, *args], capture_output=True, text=True, encoding="utf-8",
+                       errors="replace", timeout=timeout, creationflags=flags)
     return p.returncode, (p.stdout + p.stderr).strip()
 
 

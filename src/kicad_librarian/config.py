@@ -195,10 +195,29 @@ def expand_kicad_path(uri: str, variables: dict[str, str]) -> str:
     return _VAR_RE.sub(sub, uri)
 
 
+def root_var_defined(cfg: Config) -> bool:
+    """True when KiCad itself knows library_root_var (Configure Paths or environment)."""
+    if not cfg.library_root_var:
+        return False
+    return cfg.library_root_var in kicad_path_vars(cfg.kicad_version) or cfg.library_root_var in os.environ
+
+
+def resolve_vars(cfg: Config) -> dict[str, str]:
+    """KiCad's path variables, plus library_root_var -> library_root as a fallback
+    so the server can find its own libraries even before the user defines the
+    variable in KiCad."""
+    variables = kicad_path_vars(cfg.kicad_version)
+    if cfg.library_root_var and cfg.library_root and cfg.library_root_var not in variables:
+        variables[cfg.library_root_var] = str(cfg.library_root)
+    return variables
+
+
 def to_kicad_uri(path: Path, cfg: Config) -> str:
-    """Express ``path`` using ${library_root_var} when possible (portable)."""
+    """Express ``path`` using ${library_root_var} when KiCad knows that variable
+    (portable between machines); otherwise use the absolute path so KiCad can
+    always resolve it."""
     path = Path(path)
-    if cfg.library_root and cfg.library_root_var:
+    if cfg.library_root and cfg.library_root_var and root_var_defined(cfg):
         try:
             rel = path.resolve().relative_to(cfg.library_root.resolve())
             return "${" + cfg.library_root_var + "}/" + rel.as_posix()

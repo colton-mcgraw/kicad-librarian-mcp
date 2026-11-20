@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import filecmp
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -31,6 +32,14 @@ from .symbols import SymbolLib, rename_symbol, safe_symbol_name, set_property
 JLCSEARCH_URL = "https://jlcsearch.tscircuit.com/components/list.json"
 USER_AGENT = "kicad-librarian-mcp"
 LCSC_RE = re.compile(r"^C\d+$", re.I)
+
+
+_CJK_PAREN = re.compile(r"\s*[(\uff08][^)\uff09]*[\u3000-\u9fff\uff00-\uffef][^)\uff09]*[)\uff09]")
+
+
+def clean_manufacturer(name: str) -> str:
+    """'onsemi(安森美)' -> 'onsemi'; leaves 'AMS(Advanced Monolithic Systems)' alone."""
+    return _CJK_PAREN.sub("", name or "").strip()
 
 
 def normalize_lcsc_id(s: str) -> str:
@@ -80,8 +89,9 @@ def run_easyeda2kicad(lcsc_id: str, out_base: Path, timeout: int = 180) -> str:
     """Run the converter; returns its log. Output: <out_base>.kicad_sym/.pretty/.3dshapes."""
     cmd = [sys.executable, "-m", "easyeda2kicad", "--full", "--overwrite",
            "--lcsc_id", lcsc_id, "--output", str(out_base) + ".kicad_sym"]
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
-                       cwd=str(out_base.parent))
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
+    p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       timeout=timeout, cwd=str(out_base.parent), env=env)
     log = (p.stdout + p.stderr).strip()
     if p.returncode != 0 or not Path(str(out_base) + ".kicad_sym").exists():
         raise LibraryError(f"easyeda2kicad failed for {lcsc_id}:\n{log[-3000:]}")
@@ -161,7 +171,10 @@ def import_part(lib: Librarian, lcsc_id: str, category: str | None = None,
         set_property(node, cfg.field_name("lcsc"), lcsc_id)
         info = src.info(node)
         mpn = info.get_field("mpn", cfg)
-        manufacturer = info.get_field("manufacturer", cfg)
+        manufacturer = clean_manufacturer(info.get_field("manufacturer", cfg))
+        if manufacturer and manufacturer != info.get_field("manufacturer", cfg):
+            set_property(node, cfg.field_name("manufacturer"), manufacturer)
+            info = src.info(node)
 
         if mpn and not overwrite:
             dup = lib.find_by_field("mpn", mpn)
