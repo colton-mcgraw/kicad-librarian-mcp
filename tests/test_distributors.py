@@ -166,3 +166,12 @@ def test_http_cache(tmp_path, monkeypatch):
     assert h.request("GET", "https://x/y", cache_key="k") == {"ok": 1}
     assert h.request("GET", "https://x/y", cache_key="k") == {"ok": 1}
     assert len(calls) == 1
+
+
+def test_merge_prefers_digikey_description_and_sets_currency():
+    recs = [parse_part(MOUSER["SearchResults"]["Parts"][0]), parse_product(DIGIKEY["Product"], "USD"),
+            to_record(LCSC_HIT)]
+    [m] = merge_records(recs)
+    assert m.description == "PFC IC Critical Conduction (CRM) 8-SOIC"
+    dk = [o for o in m.offers if o.source == "digikey"][0]
+    assert dk.price_breaks[0]["currency"] == "USD"
