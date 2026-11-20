@@ -1,0 +1,12 @@
+(footprint "QFN-16_3x3mm"
+	(version 20241229)
+	(generator "pcbnew")
+	(layer "F.Cu")
+	(descr "QFN 16 pin 3x3mm 0.5mm pitch")
+	(tags "QFN NoLead")
+	(attr smd)
+	(pad "1" smd roundrect (at -1.45 -0.75) (size 0.8 0.25) (layers "F.Cu" "F.Mask" "F.Paste"))
+	(pad "2" smd roundrect (at -1.45 -0.25) (size 0.8 0.25) (layers "F.Cu" "F.Mask" "F.Paste"))
+	(model "${KICAD9_3DMODEL_DIR}/Package_DFN_QFN.3dshapes/QFN-16-1EP_3x3mm_P0.5mm_EP1.7x1.7mm.step"
+		(offset (xyz 0 0 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 0)))
+)

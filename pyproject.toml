@@ -1,0 +1,28 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "kicad-librarian-mcp"
+version = "0.1.0"
+description = "MCP server that helps Claude manage KiCad 10 part libraries"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "GPL-2.0" }
+dependencies = [
+    "mcp>=2.3,<3",
+    # AGPL-3.0 converter, only ever run as a separate process (python -m easyeda2kicad)
+    "easyeda2kicad>=1.0.1",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+kicad-librarian-mcp = "kicad_librarian.server:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/kicad_librarian"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

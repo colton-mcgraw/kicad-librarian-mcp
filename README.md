@@ -1,2 +1,123 @@
 # kicad-librarian-mcp
-KiCad Librarian MCP plugin
+
+An MCP server that lets Claude manage your KiCad 10 part libraries: find parts,
+import symbols/footprints/3D models from LCSC, keep every part tagged with MPN,
+manufacturer and distributor part numbers, and keep one-library-per-category
+libraries organised.
+
+Status: **phase 1** – local library tools + LCSC. Mouser and DigiKey come next.
+
+## What it can do
+
+| Tool | What it does | Writes? |
+| --- | --- | --- |
+| `library_status` | Show config, library root, KiCad paths, kicad-cli | – |
+| `list_libraries` | Your libraries (or all, incl. KiCad stock) from the lib tables | – |
+| `search_library` | Keyword search of symbols or footprints | – |
+| `find_part` | Exact lookup by MPN / LCSC / Mouser / DigiKey number | – |
+| `get_symbol` | Full details of one symbol | – |
+| `classify_part` | Suggest the category library for a part | – |
+| `audit_libraries` | Missing fields, broken footprints, duplicates, mis-filed parts | – |
+| `update_symbol_fields` | Set MPN, Manufacturer, distributor IDs, datasheet, … | yes |
+| `move_symbol` | Move a symbol to another category library | yes |
+| `create_category_library` | New symbol + footprint library, registered in KiCad | yes |
+| `validate_library` | Load-check a library with `kicad-cli` | – |
+| `search_lcsc` | Search LCSC/JLCPCB (stock, price, basic/extended) | – |
+| `import_from_lcsc` | Import symbol + footprint + 3D model into the right category | yes |
+
+Safety:
+
+* Writes only happen inside `library_root`. KiCad's stock libraries are never modified.
+* Every changed file is backed up first to `<library_root>/.librarian-backups/<timestamp>/`.
+* Imports default to `dry_run=True` so Claude shows you the plan first.
+* After importing, the file is load-checked with `kicad-cli` when available.
+
+KiCad caches libraries. After a change, reopen the Symbol/Footprint editor to see
+it; if a **new library** was registered, restart KiCad. Avoid having
+*Preferences → Manage Symbol Libraries* open while the server registers a new
+library, since KiCad would overwrite the table when you press OK.
+
+## Why files, not the KiCad IPC API?
+
+KiCad 10's IPC API only talks to the PCB editor. It has no access to symbol
+libraries, footprint libraries, library tables or the schematic editor, so this
+server edits the library files directly (they are plain S-expressions) and uses
+`kicad-cli` to verify them. Live-KiCad features will use the IPC API once KiCad
+11 makes the schematic API stable.
+
+## Install
+
+Requires Python 3.11+ and KiCad 10.
+
+```bash
+git clone https://github.com/colton-mcgraw/kicad-librarian-mcp.git
+cd kicad-librarian-mcp
+python -m venv .venv
+# Windows:  .venv\Scripts\activate      Linux: source .venv/bin/activate
+pip install -e .
+```
+
+Then copy `examples/config.toml` to
+
+* Windows: `%APPDATA%\kicad-librarian\config.toml`
+* Linux: `~/.config/kicad-librarian/config.toml`
+
+and set `library_root` to the folder holding your category libraries.
+
+### Claude Desktop
+
+Edit Claude Desktop's config (Settings → Developer → Edit Config), which is
+`%APPDATA%\Claude\claude_desktop_config.json` on Windows and
+`~/.config/Claude/claude_desktop_config.json` on Linux:
+
+Windows:
+
+```json
+{
+  "mcpServers": {
+    "kicad-librarian": {
+      "command": "C:\\path\\to\\kicad-librarian-mcp\\.venv\\Scripts\\kicad-librarian-mcp.exe"
+    }
+  }
+}
+```
+
+Linux:
+
+```json
+{
+  "mcpServers": {
+    "kicad-librarian": {
+      "command": "/path/to/kicad-librarian-mcp/.venv/bin/kicad-librarian-mcp"
+    }
+  }
+}
+```
+
+Restart Claude Desktop, then ask: *"Run library_status and audit my libraries."*
+
+If `kicad-cli` isn't found automatically, set `kicad_cli = "C:/Program Files/KiCad/10.0/bin/kicad-cli.exe"`
+in the config.
+
+## Example prompts
+
+* "Do I already have a TPS62130 in my libraries?"
+* "Find a 3.3V LDO on LCSC that's a basic part in SOT-223 and add it to my libraries."
+* "Audit my libraries and fill in missing manufacturers from the MPNs."
+* "Move every connector that ended up in Misc into Connectors."
+
+## Development
+
+```bash
+pip install -e '.[dev]'
+pytest
+```
+
+Tests use a fake KiCad config directory and never touch real libraries.
+
+## Licensing
+
+GPL-2.0 (see LICENSE). LCSC import runs [easyeda2kicad](https://github.com/uPesy/easyeda2kicad.py)
+(AGPL-3.0) as a separate process; it is not linked into this code. LCSC search
+uses the community [jlcsearch](https://jlcsearch.tscircuit.com) index. Both rely
+on unofficial endpoints that may change.

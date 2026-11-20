@@ -1,0 +1,41 @@
+# kicad-librarian config
+# Windows: %APPDATA%\kicad-librarian\config.toml
+# Linux:   ~/.config/kicad-librarian/config.toml
+# (or point KICAD_LIBRARIAN_CONFIG at this file)
+
+kicad_version = "10.0"
+
+# The ONLY folder the server will write to. Your category libraries live here.
+library_root = "C:/Users/you/Documents/KiCad/my-libraries"     # Windows
+# library_root = "~/kicad/my-libraries"                         # Linux
+
+# Optional: a KiCad path variable (Preferences > Configure Paths) that points
+# at library_root. New library-table rows and 3D model paths then use
+# ${MY_LIBS}/... so the same libraries work on Windows and Linux.
+library_root_var = "MY_LIBS"
+
+# Layout used when creating a new category library
+symbols_subdir = "symbols"        # <root>/symbols/<Category>.kicad_sym
+footprints_subdir = "footprints"  # <root>/footprints/<Category>.pretty
+models_subdir = "3dmodels"        # <root>/3dmodels/<Category>.3dshapes
+
+# Name new symbols after their MPN ("mpn") or keep the converter's name ("source")
+symbol_naming = "mpn"
+
+# Field names written on parts (logical name = property name in KiCad)
+[fields]
+mpn = "MPN"
+manufacturer = "Manufacturer"
+lcsc = "LCSC"
+mouser = "Mouser"
+digikey = "DigiKey"
+
+# Fields every part must have (audit_libraries reports the rest)
+# required_fields = ["mpn", "manufacturer"]
+
+# Category libraries and the words that route a part to them. These extend the
+# built-in defaults (set replace_default_categories = true to start empty).
+# "ref:X" matches the symbol's reference prefix (R, C, U, J ...).
+[categories]
+# RF = ["antenna", "balun", "rf switch", "ref:AE"]
+# Power = ["regulator", "ldo", "buck", "boost", "pmic", "charger"]
