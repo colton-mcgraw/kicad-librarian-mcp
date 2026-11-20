@@ -42,3 +42,15 @@ def env(tmp_path, monkeypatch):
     monkeypatch.delenv("PATH", raising=False)  # ensure no real kicad-cli is found
     cfg = Config(library_root=root, library_root_var="MYLIBS")
     return {"cfg": cfg, "root": root, "cfg_dir": cfg_dir, "lib": Librarian(cfg)}
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    """Tests never touch the network; distributor calls use canned responses."""
+    import urllib.request
+
+    def blocked(*a, **k):
+        raise urllib.error.URLError("network disabled in tests")
+
+    import urllib.error  # noqa: F401
+    monkeypatch.setattr(urllib.request, "urlopen", blocked)

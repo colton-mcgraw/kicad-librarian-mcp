@@ -90,6 +90,14 @@ class Config:
     )
     kicad_cli: str | None = None
     config_path: Path | None = None
+    # Distributor credentials (config file [mouser]/[digikey] or environment)
+    mouser_api_key: str | None = None
+    digikey_client_id: str | None = None
+    digikey_client_secret: str | None = None
+    digikey_site: str = "US"
+    digikey_currency: str = "USD"
+    cache_dir: Path | None = None
+    cache_hours: float = 24.0
 
     def field_name(self, key: str) -> str:
         return self.fields.get(key, DEFAULT_FIELDS.get(key, key))
@@ -109,6 +117,10 @@ def default_config_path() -> Path:
 
 
 def load_config(path: Path | None = None) -> Config:
+    return _apply_env(_load_file(path))
+
+
+def _load_file(path: Path | None = None) -> Config:
     path = path or default_config_path()
     cfg = Config(config_path=path)
     if not path.exists():
@@ -133,6 +145,27 @@ def load_config(path: Path | None = None) -> Config:
         for k, v in data["categories"].items():
             cfg.categories[str(k)] = [str(x) for x in v]
     cfg.kicad_cli = data.get("kicad_cli") or None
+    mouser = data.get("mouser") or {}
+    cfg.mouser_api_key = mouser.get("api_key") or None
+    dk = data.get("digikey") or {}
+    cfg.digikey_client_id = dk.get("client_id") or None
+    cfg.digikey_client_secret = dk.get("client_secret") or None
+    cfg.digikey_site = str(dk.get("site", cfg.digikey_site))
+    cfg.digikey_currency = str(dk.get("currency", cfg.digikey_currency))
+    if data.get("cache_dir"):
+        cfg.cache_dir = Path(os.path.expandvars(str(data["cache_dir"]))).expanduser()
+    if "cache_hours" in data:
+        cfg.cache_hours = float(data["cache_hours"])
+    return cfg
+
+
+def _apply_env(cfg: Config) -> Config:
+    """Environment variables override the config file (handy for secrets)."""
+    cfg.mouser_api_key = os.environ.get("MOUSER_API_KEY") or cfg.mouser_api_key
+    cfg.digikey_client_id = os.environ.get("DIGIKEY_CLIENT_ID") or cfg.digikey_client_id
+    cfg.digikey_client_secret = os.environ.get("DIGIKEY_CLIENT_SECRET") or cfg.digikey_client_secret
+    if cfg.cache_dir is None:
+        cfg.cache_dir = default_config_path().parent / "cache"
     return cfg
 
 

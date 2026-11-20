@@ -42,3 +42,24 @@ digikey = "DigiKey"
 [categories]
 # RF = ["antenna", "balun", "rf switch", "ref:AE"]
 # Power = ["regulator", "ldo", "buck", "boost", "pmic", "charger"]
+
+# ---------------------------------------------------------------- distributors
+# Keys can also come from environment variables:
+#   MOUSER_API_KEY, DIGIKEY_CLIENT_ID, DIGIKEY_CLIENT_SECRET
+# This file holds secrets: keep it out of git and cloud-synced folders you share.
+
+[mouser]
+# Free Search API key: https://www.mouser.com/api-search/ (30 calls/min, 1,000/day)
+# api_key = ""
+
+[digikey]
+# Production app from https://developer.digikey.com/ (subscribe it to Product Information V4)
+# client_id = ""
+# client_secret = ""
+# site = "US"
+# currency = "USD"
+
+# Distributor responses and downloaded datasheets are cached here (default:
+# next to this config file, in "cache/"). Cached answers are reused for cache_hours.
+# cache_dir = "C:/Users/you/AppData/Roaming/kicad-librarian/cache"
+# cache_hours = 24

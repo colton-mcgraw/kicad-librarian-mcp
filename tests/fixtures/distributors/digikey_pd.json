@@ -1,0 +1,24 @@
+{"Product": {
+  "Description": {"ProductDescription": "IC PFC CTR CRM 8SOIC",
+                  "DetailedDescription": "PFC IC Critical Conduction (CRM) 8-SOIC"},
+  "Manufacturer": {"Id": 488, "Name": "onsemi"},
+  "ManufacturerProductNumber": "NCP1608BDR2G",
+  "ProductUrl": "https://www.digikey.com/en/products/detail/onsemi/NCP1608BDR2G/2627283",
+  "DatasheetUrl": "https://www.onsemi.com/pdf/datasheet/ncp1608-d.pdf",
+  "PhotoUrl": "https://mm.digikey.com/Volume0/opasdata/d220001/medias/images/1960/SOIC-8.jpg",
+  "QuantityAvailable": 12034,
+  "ProductStatus": {"Id": 0, "Status": "Active"},
+  "Classifications": {"RohsStatus": "ROHS3 Compliant"},
+  "Category": {"Name": "Integrated Circuits (ICs)", "ChildCategories": [
+      {"Name": "Power Management (PMIC)", "ChildCategories": [{"Name": "PFC (Power Factor Correction)", "ChildCategories": []}]}]},
+  "Parameters": [{"ParameterText": "Mode", "ValueText": "Critical Conduction (CRM)"},
+                 {"ParameterText": "Frequency - Switching", "ValueText": "-"},
+                 {"ParameterText": "Package / Case", "ValueText": "8-SOIC (0.154\", 3.90mm Width)"},
+                 {"ParameterText": "Voltage - Supply", "ValueText": "9.5V ~ 20V"}],
+  "ProductVariations": [
+      {"DigiKeyProductNumber": "NCP1608BDR2GOSTR-ND", "PackageType": {"Name": "Tape & Reel (TR)"},
+       "StandardPricing": [{"BreakQuantity": 2500, "UnitPrice": 0.36}], "MinimumOrderQuantity": 2500,
+       "QuantityAvailableforPackageType": 10000},
+      {"DigiKeyProductNumber": "NCP1608BDR2GOSCT-ND", "PackageType": {"Name": "Cut Tape (CT)"},
+       "StandardPricing": [{"BreakQuantity": 1, "UnitPrice": 1.02}, {"BreakQuantity": 10, "UnitPrice": 0.7}],
+       "MinimumOrderQuantity": 1, "QuantityAvailableforPackageType": 2034}]}}
