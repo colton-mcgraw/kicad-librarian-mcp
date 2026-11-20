@@ -9,10 +9,13 @@ kicad_version = "10.0"
 library_root = "C:/Users/you/Documents/KiCad/my-libraries"     # Windows
 # library_root = "~/kicad/my-libraries"                         # Linux
 
-# Optional: a KiCad path variable (Preferences > Configure Paths) that points
-# at library_root. New library-table rows and 3D model paths then use
+# Optional, recommended if you use several machines: a KiCad path variable
+# that points at library_root. Define it FIRST in KiCad under
+# Preferences > Configure Paths (e.g. MY_LIBS = the library_root folder), then
+# uncomment this line. New library-table rows and 3D model paths then use
 # ${MY_LIBS}/... so the same libraries work on Windows and Linux.
-library_root_var = "MY_LIBS"
+# If the variable isn't defined in KiCad, the server falls back to absolute paths.
+# library_root_var = "MY_LIBS"
 
 # Layout used when creating a new category library
 symbols_subdir = "symbols"        # <root>/symbols/<Category>.kicad_sym

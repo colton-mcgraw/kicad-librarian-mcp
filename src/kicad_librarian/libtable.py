@@ -8,7 +8,7 @@ from typing import Literal
 
 from . import sexpr
 from .backup import atomic_write, backup_file
-from .config import Config, expand_kicad_path, kicad_config_dir, kicad_path_vars
+from .config import Config, expand_kicad_path, kicad_config_dir, resolve_vars
 from .sexpr import Sym
 
 Kind = Literal["symbol", "footprint"]
@@ -115,14 +115,30 @@ def load_tables(cfg: Config, project_dir: Path | None = None) -> dict[Kind, list
     return out
 
 
+def _expand(table: LibTable, variables: dict[str, str], depth: int = 0) -> list[LibEntry]:
+    """Entries of a table, following KiCad 10 nested-table rows (type "Table")."""
+    out: list[LibEntry] = []
+    for e in table.entries(variables):
+        if e.type.lower() == "table":
+            if depth < 4 and e.path.is_file() and not e.disabled:
+                try:
+                    nested = LibTable.load(e.path, table.kind, table.scope)
+                    out.extend(_expand(nested, variables, depth + 1))
+                except Exception:  # noqa: BLE001 - a broken nested table shouldn't hide the rest
+                    pass
+            continue
+        out.append(e)
+    return out
+
+
 def all_entries(cfg: Config, project_dir: Path | None = None) -> list[LibEntry]:
-    variables = kicad_path_vars(cfg.kicad_version)
+    variables = resolve_vars(cfg)
     if project_dir:
         variables = {**variables, "KIPRJMOD": str(Path(project_dir).resolve())}
     entries: list[LibEntry] = []
     for tables in load_tables(cfg, project_dir).values():
         for t in tables:
-            entries.extend(t.entries(variables))
+            entries.extend(_expand(t, variables))
     return entries
 
 

@@ -6,14 +6,16 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
+from mcp.server.mcpserver.exceptions import ToolError
+
 from .config import Config, is_within, load_config, to_kicad_uri
 from .footprints import FootprintInfo, FootprintLib
 from .libtable import LibEntry, all_entries, global_table
 from .symbols import SymbolInfo, SymbolLib
 
 
-class LibraryError(Exception):
-    pass
+class LibraryError(ToolError):
+    """An anticipated failure; its message is shown to Claude."""
 
 
 class Librarian:
