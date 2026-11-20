@@ -34,6 +34,12 @@ generating symbols and footprints from datasheet data.
 | `create_symbol` | Box symbol from a pin table (supplies top, grounds bottom, inputs left, outputs right) | yes |
 | `create_footprint` | SOIC/SOP/TSSOP, SOT-23, QFN/DFN, chip and pin-header footprints from package dimensions (IPC-7351 nominal) | yes |
 | `set_footprint_model` | Attach a 3D model to a footprint | yes |
+| `list_profiles` / `get_profile` | Project setup profiles: built-in JLCPCB and PCBWay 2/4-layer starters plus your own | – |
+| `save_profile` / `capture_profile` | Save a profile, or capture one from a project you like | profile files |
+| `compare_project` | How a project's design rules, presets, net classes, stackup … differ from a profile | – |
+| `apply_profile` | Write a profile into a project (closed in KiCad; text variables also live) | yes |
+| `new_project` | New project folder set up from a profile | yes |
+| `save_template` | Profile as a KiCad template for File → New Project from Template | yes |
 | `board_status` | Connect to the running KiCad and report the open board | – |
 | `board_parts` | Footprints on the open board with their MPN / manufacturer / distributor fields | – |
 | `check_board` | Board vs. libraries: missing fields, footprints changed in the library, MPNs not in your libraries, symbols with newer fields | – |
@@ -46,6 +52,26 @@ Safety:
 * Every changed file is backed up first to `<library_root>/.librarian-backups/<timestamp>/`.
 * Imports default to `dry_run=True` so Claude shows you the plan first.
 * After importing, the file is load-checked with `kicad-cli` when available.
+
+### Project setup profiles
+
+A profile is a small TOML file holding what you'd otherwise redo in Board Setup for
+every project: design rules (fab minimums), track/via/diff-pair presets, net classes
+and their net patterns, text/graphics defaults, stackup and board thickness, text
+variables and custom DRC rules (`.kicad_dru`). Built-in starters live in
+`src/kicad_librarian/profiles/`; your own go in the `profiles` folder next to your
+config. Copy a starter and adjust it, or capture one from a project.
+
+These settings live in the project files (`.kicad_pro`, `.kicad_dru`, `.kicad_pcb`),
+which KiCad rewrites when it saves, so `apply_profile` only writes while the project is
+closed in KiCad (it checks KiCad's lock files) and backs files up to
+`<project>/.librarian-backups/`. When the project is open, sections KiCad's API can set
+are applied live (in KiCad 10 that's text variables); the rest are reported as skipped.
+Each section has a file handler and, where the API allows, a live one
+(`IPC_HANDLERS` in `projects.py`), so new KiCad API commands slot in there.
+
+The starter fab values come from each fab's capabilities page (see each profile's
+`source`) and change over time. Check them before relying on them for a tight design.
 
 ### Live board tools
 

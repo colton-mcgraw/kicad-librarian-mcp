@@ -66,3 +66,28 @@ def check_footprint_lib(cfg: Config, path: Path) -> dict:
     with tempfile.TemporaryDirectory() as d:
         ok, out = upgrade_footprint_lib(cli, Path(path), Path(d) / "check.pretty")
     return {"checked_with": cli, "ok": ok, "message": out[-2000:]}
+
+
+def check_board_file(cfg: Config, pcb: Path) -> dict:
+    """Load a .kicad_pcb (with its .kicad_pro and .kicad_dru) by running DRC with kicad-cli.
+
+    A board or rules file KiCad can't parse makes the run fail; the report's
+    violation count is returned for information.
+    """
+    cli = find_kicad_cli(cfg)
+    if not cli:
+        return {"checked_with": None, "ok": None,
+                "message": "kicad-cli not found; set kicad_cli in the config"}
+    with tempfile.TemporaryDirectory() as d:
+        report = Path(d) / "drc.json"
+        code, out = _run(cli, ["pcb", "drc", "--format", "json", "-o", str(report), str(pcb)])
+        info: dict = {"checked_with": cli, "ok": code == 0 and report.exists(), "message": out[-2000:]}
+        if report.exists():
+            import json
+            try:
+                data = json.loads(report.read_text(encoding="utf-8"))
+                info["drc_violations"] = len(data.get("violations", []))
+                info["unconnected"] = len(data.get("unconnected_items", []))
+            except ValueError:
+                pass
+    return info

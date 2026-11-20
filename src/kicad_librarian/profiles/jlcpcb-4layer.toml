@@ -1,0 +1,63 @@
+name = "jlcpcb-4layer"
+description = "JLCPCB standard 4-layer FR-4, 1.6 mm, JLC04161H-7628 stackup (1 oz outer, 0.5 oz inner), HASL lead-free. Check the stackup against JLC's impedance calculator before routing controlled-impedance lines."
+source = "https://jlcpcb.com/capabilities/pcb-capabilities (read 2026-11)"
+
+custom_rules = '''
+(rule "JLC: hole to hole, different nets"
+	(condition "A.Net != B.Net")
+	(constraint hole_to_hole (min 0.5mm)))
+'''
+
+[board]
+copper_layers = 4
+thickness = 1.6
+copper_outer_um = 35
+copper_inner_um = 15.2
+finish = "HAL lead-free"
+mask_color = "Green"
+silk_color = "White"
+stackup = [
+  { type = "prepreg", thickness = 0.2104, material = "7628", epsilon_r = 4.4 },
+  { type = "core", thickness = 1.065, material = "FR4", epsilon_r = 4.6 },
+  { type = "prepreg", thickness = 0.2104, material = "7628", epsilon_r = 4.4 },
+]
+
+[rules]
+min_clearance = 0.09
+min_track_width = 0.09
+min_via_diameter = 0.45
+min_through_hole_diameter = 0.2
+min_via_annular_width = 0.1
+min_hole_clearance = 0.254
+min_hole_to_hole = 0.254
+min_copper_edge_clearance = 0.2
+min_silk_clearance = 0.15
+min_text_height = 1.0
+min_text_thickness = 0.15
+allow_microvias = false
+allow_blind_buried_vias = false
+
+[presets]
+track_widths = [0.1, 0.127, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.8, 1.0]
+vias = [[0.45, 0.2], [0.6, 0.3], [0.8, 0.4]]
+
+[defaults]
+silk_line_width = 0.15
+silk_text_size_h = 1.0
+silk_text_size_v = 1.0
+silk_text_thickness = 0.15
+
+[[netclasses]]
+name = "Default"
+clearance = 0.15
+track_width = 0.15
+via_diameter = 0.6
+via_drill = 0.3
+
+[[netclasses]]
+name = "Power"
+clearance = 0.2
+track_width = 0.5
+via_diameter = 0.8
+via_drill = 0.4
+patterns = ["GND", "*GND", "+*", "VBUS*", "VIN*"]
