@@ -1,0 +1,263 @@
+"""MCP server entry point: exposes library tools to Claude over stdio."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Literal
+
+from mcp.server.mcpserver import MCPServer
+
+from . import __version__, lcsc
+from .audit import audit
+from .classify import classify
+from .config import kicad_config_dir, load_config
+from .kicad_cli import check_footprint_lib, check_symbol_lib, find_kicad_cli
+from .library import Librarian, LibraryError
+from .search import search_footprints, search_symbols
+
+INSTRUCTIONS = """\
+Tools for managing the user's KiCad 10 part libraries (symbols, footprints, 3D models).
+
+Ground rules:
+- The server only writes to libraries under the configured library_root. KiCad's
+  stock libraries are read-only.
+- Before importing or creating a part, search the user's libraries first
+  (find_part by MPN / distributor number, then search_library) to avoid duplicates.
+- Libraries are organised one per category. Use classify_part, or the category
+  suggestions returned by import_from_lcsc, and ask the user when unsure.
+- Every part should carry MPN, Manufacturer and distributor part numbers
+  (LCSC, Mouser, DigiKey) as symbol fields.
+- Prefer dry_run=True first for imports and show the user the plan.
+- Every write is backed up under <library_root>/.librarian-backups/.
+- KiCad caches libraries: after changes, the user may need to reopen the
+  symbol/footprint editor (or restart KiCad if a new library was registered).
+"""
+
+mcp = MCPServer("kicad-librarian", instructions=INSTRUCTIONS, version=__version__)
+
+
+def _lib(project_dir: str | None = None) -> Librarian:
+    return Librarian(load_config(), Path(project_dir) if project_dir else None)
+
+
+def _split_id(lib_id: str) -> tuple[str, str]:
+    if ":" not in lib_id:
+        raise LibraryError(f"expected 'Library:Name', got {lib_id!r}")
+    a, b = lib_id.split(":", 1)
+    return a, b
+
+
+@mcp.tool()
+def library_status() -> dict:
+    """Show configuration: where libraries and KiCad settings are, and whether writes are enabled.
+    Call this first in a session."""
+    cfg = load_config()
+    lib = Librarian(cfg)
+    user_sym = lib.user_entries("symbol")
+    return {
+        "version": __version__,
+        "config_file": str(cfg.config_path),
+        "config_exists": bool(cfg.config_path and cfg.config_path.exists()),
+        "library_root": str(cfg.library_root) if cfg.library_root else None,
+        "writes_enabled": cfg.library_root is not None,
+        "library_root_var": cfg.library_root_var,
+        "kicad_version": cfg.kicad_version,
+        "kicad_config_dir": str(kicad_config_dir(cfg.kicad_version)),
+        "kicad_cli": find_kicad_cli(cfg),
+        "field_names": cfg.fields,
+        "required_fields": cfg.required_fields,
+        "user_symbol_libraries": [e.nickname for e in user_sym],
+        "categories_configured": sorted(cfg.categories),
+    }
+
+
+@mcp.tool()
+def list_libraries(kind: Literal["symbol", "footprint", "both"] = "both",
+                   scope: Literal["user", "all"] = "user",
+                   project_dir: str | None = None) -> list[dict]:
+    """List libraries from KiCad's global (and optionally a project's) library tables.
+    scope='user' = the user's own libraries (under library_root); 'all' includes KiCad's stock ones."""
+    lib = _lib(project_dir)
+    kinds = ["symbol", "footprint"] if kind == "both" else [kind]
+    if scope == "user":
+        ents = [e for k in kinds for e in lib.user_entries(k)]
+    else:
+        ents = [e for e in lib.entries if e.kind in kinds]
+    out = []
+    for e in ents:
+        d = e.as_dict()
+        d["writable"] = lib.is_writable(e)
+        d["exists"] = e.path.exists()
+        out.append(d)
+    return out
+
+
+@mcp.tool()
+def search_library(query: str, kind: Literal["symbol", "footprint"] = "symbol",
+                   scope: Literal["user", "all"] = "user", limit: int = 25,
+                   project_dir: str | None = None) -> list[dict]:
+    """Keyword search over symbols (name, MPN, distributor numbers, value, keywords, description)
+    or footprints (name, tags, description). All words must match."""
+    lib = _lib(project_dir)
+    if kind == "symbol":
+        return search_symbols(lib, query, scope, limit)
+    return search_footprints(lib, query, scope, limit)
+
+
+@mcp.tool()
+def find_part(mpn: str | None = None, lcsc: str | None = None, mouser: str | None = None,
+              digikey: str | None = None) -> list[dict]:
+    """Exact lookup in the user's libraries by MPN or distributor part number
+    (ignores case, spaces and dashes). Use before adding a part to avoid duplicates."""
+    lib = _lib()
+    seen, out = set(), []
+    for key, val in (("mpn", mpn), ("lcsc", lcsc), ("mouser", mouser), ("digikey", digikey)):
+        if val:
+            for s in lib.find_by_field(key, val):
+                k = (s.library, s.name)
+                if k not in seen:
+                    seen.add(k)
+                    d = s.as_dict(lib.cfg)
+                    d["matched_on"] = key
+                    out.append(d)
+    return out
+
+
+@mcp.tool()
+def get_symbol(lib_id: str) -> dict:
+    """Full details of one symbol, e.g. lib_id='Power:TPS62130'."""
+    lib = _lib()
+    nick, name = _split_id(lib_id)
+    sl = lib.symbol_lib(nick)
+    info = sl.get(name)
+    if info is None:
+        raise LibraryError(f"{lib_id} not found")
+    d = info.as_dict(lib.cfg)
+    d["all_properties"] = info.properties
+    fp = info.properties.get("Footprint", "")
+    d["footprint_exists"] = lib.footprint_exists(fp) if fp else False
+    return d
+
+
+@mcp.tool()
+def update_symbol_fields(lib_id: str, fields: dict[str, str],
+                         remove: list[str] | None = None) -> dict:
+    """Set symbol fields. Keys may be logical names (mpn, manufacturer, lcsc, mouser, digikey),
+    which map to the user's configured field names, or literal property names
+    (e.g. 'Datasheet', 'Description', 'Value', 'ki_keywords'). Empty-string values are allowed.
+    `remove` deletes properties by literal name. Backs up the library first."""
+    lib = _lib()
+    nick, name = _split_id(lib_id)
+    lib.require_writable(lib.entry("symbol", nick))
+    sl = lib.symbol_lib(nick)
+    changes = {}
+    for key, val in fields.items():
+        prop = lib.cfg.field_name(key) if key in lib.cfg.fields else key
+        visible = prop in ("Reference", "Value")
+        changes[prop] = sl.set_property(name, prop, str(val), hidden=not visible)
+    for prop in remove or []:
+        if prop in ("Reference", "Value", "Footprint", "Datasheet"):
+            raise LibraryError(f"refusing to remove mandatory property {prop}")
+        changes[prop] = "removed" if sl.remove_property(name, prop) else "not_present"
+    if any(v != "unchanged" and v != "not_present" for v in changes.values()):
+        lib.save_symbol_lib(sl)
+    return {"symbol": lib_id, "changes": changes}
+
+
+@mcp.tool()
+def classify_part(description: str = "", keywords: str = "", value: str = "",
+                  reference: str = "", distributor_category: str = "") -> list[dict]:
+    """Suggest which category library a part belongs in. Pass whatever is known; the
+    distributor's category (e.g. 'Power Management ICs > DC-DC Converters') is the strongest signal."""
+    lib = _lib()
+    return classify(lib.cfg.categories, description=description, keywords=keywords, value=value,
+                    reference=reference, distributor_category=distributor_category,
+                    existing_libraries=[e.nickname for e in lib.user_entries("symbol")])
+
+
+@mcp.tool()
+def audit_libraries(library: str | None = None, check_categories: bool = True) -> dict:
+    """Check the user's libraries for missing MPN/manufacturer/distributor numbers, missing or
+    broken footprints, missing datasheets, duplicate MPNs and parts that look mis-categorised."""
+    return audit(_lib(), library, check_categories)
+
+
+@mcp.tool()
+def create_category_library(category: str, dry_run: bool = False) -> dict:
+    """Create a symbol library and footprint library for a new category under library_root
+    and register both in KiCad's global library tables. KiCad must be restarted to see them."""
+    if not category.replace("_", "").replace("-", "").isalnum():
+        raise LibraryError("category names may contain only letters, digits, '_' and '-'")
+    return _lib().ensure_category_libs(category, dry_run=dry_run)
+
+
+@mcp.tool()
+def move_symbol(lib_id: str, target_library: str, create_library: bool = False) -> dict:
+    """Move a symbol to another (category) symbol library. The footprint link is unchanged.
+    Schematics that use the old lib_id keep their embedded copy; KiCad's 'Change Symbols'
+    or symbol-library-link remapping can update them later."""
+    lib = _lib()
+    nick, name = _split_id(lib_id)
+    if nick == target_library:
+        return {"status": "unchanged"}
+    src_e = lib.entry("symbol", nick)
+    lib.require_writable(src_e)
+    if lib.find_entry("symbol", target_library) is None:
+        if not create_library:
+            raise LibraryError(f"no library '{target_library}'; pass create_library=True to create it")
+        lib.ensure_category_libs(target_library)
+    dst_e = lib.entry("symbol", target_library)
+    lib.require_writable(dst_e)
+    src = lib.symbol_lib(nick)
+    dst = lib.symbol_lib(target_library)
+    if dst.node(name) is not None:
+        raise LibraryError(f"{target_library}:{name} already exists")
+    node = src.node(name)
+    if node is None:
+        raise LibraryError(f"{lib_id} not found")
+    parent = None
+    ext = [x for x in node if isinstance(x, list) and x and x[0] == "extends"]
+    if ext:
+        parent = str(ext[0][1])
+        if dst.node(parent) is None:
+            raise LibraryError(f"{name} extends {parent}; move {parent} first")
+    src.remove_symbol(name)
+    dst.add_symbol(node)
+    lib.save_symbol_lib(dst)  # write destination first: never lose the symbol
+    lib.save_symbol_lib(src)
+    return {"status": "moved", "from": lib_id, "to": f"{target_library}:{name}"}
+
+
+@mcp.tool()
+def validate_library(library: str, kind: Literal["symbol", "footprint"] = "symbol") -> dict:
+    """Check that KiCad can load a library, using kicad-cli (re-saves to a temp file)."""
+    lib = _lib()
+    e = lib.entry(kind, library)
+    if kind == "symbol":
+        return check_symbol_lib(lib.cfg, e.path)
+    return check_footprint_lib(lib.cfg, e.path)
+
+
+@mcp.tool()
+def search_lcsc(query: str, limit: int = 20) -> list[dict]:
+    """Search LCSC/JLCPCB parts (stock, price, package, basic/extended) via the public
+    jlcsearch index. No API key needed."""
+    return lcsc.search(query, limit)
+
+
+@mcp.tool()
+def import_from_lcsc(lcsc_id: str, category: str | None = None, dry_run: bool = True,
+                     overwrite: bool = False) -> dict:
+    """Import an LCSC part (symbol, footprint, 3D model from EasyEDA) into the user's category
+    library. Checks for duplicates by LCSC number and MPN first. If category is omitted, it is
+    chosen automatically when clear, otherwise suggestions are returned. Defaults to a dry run:
+    show the plan to the user, then call again with dry_run=False."""
+    return lcsc.import_part(_lib(), lcsc_id, category, overwrite=overwrite, dry_run=dry_run)
+
+
+def main() -> None:
+    mcp.run()
+
+
+if __name__ == "__main__":
+    main()

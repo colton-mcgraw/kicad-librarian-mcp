@@ -1,0 +1,65 @@
+"""Thin wrapper around kicad-cli for format upgrades and load checks."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from .config import Config
+
+
+def find_kicad_cli(cfg: Config) -> str | None:
+    candidates = [cfg.kicad_cli, os.environ.get("KICAD_CLI"), shutil.which("kicad-cli")]
+    if sys.platform == "win32":
+        pf = os.environ.get("ProgramFiles", r"C:\Program Files")
+        candidates.append(str(Path(pf) / "KiCad" / cfg.kicad_version / "bin" / "kicad-cli.exe"))
+    elif sys.platform == "darwin":
+        candidates.append("/Applications/KiCad/KiCad.app/Contents/MacOS/kicad-cli")
+    else:
+        candidates += ["/usr/bin/kicad-cli", "/usr/local/bin/kicad-cli"]
+    for c in candidates:
+        if c and Path(c).exists():
+            return c
+    return None
+
+
+def _run(cli: str, args: list[str], timeout: int = 120) -> tuple[int, str]:
+    flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0  # type: ignore[attr-defined]
+    p = subprocess.run([cli, *args], capture_output=True, text=True, timeout=timeout,
+                       creationflags=flags)
+    return p.returncode, (p.stdout + p.stderr).strip()
+
+
+def upgrade_symbol_lib(cli: str, src: Path, dest: Path) -> tuple[bool, str]:
+    code, out = _run(cli, ["sym", "upgrade", "--force", "-o", str(dest), str(src)])
+    return code == 0 and dest.exists(), out
+
+
+def upgrade_footprint_lib(cli: str, src: Path, dest: Path) -> tuple[bool, str]:
+    code, out = _run(cli, ["fp", "upgrade", "--force", "-o", str(dest), str(src)])
+    return code == 0 and dest.exists(), out
+
+
+def check_symbol_lib(cfg: Config, path: Path) -> dict:
+    """Load-test a .kicad_sym by having kicad-cli re-save it to a temp file."""
+    cli = find_kicad_cli(cfg)
+    if not cli:
+        return {"checked_with": None, "ok": None,
+                "message": "kicad-cli not found; set kicad_cli in the config"}
+    with tempfile.TemporaryDirectory() as d:
+        ok, out = upgrade_symbol_lib(cli, Path(path), Path(d) / "check.kicad_sym")
+    return {"checked_with": cli, "ok": ok, "message": out[-2000:]}
+
+
+def check_footprint_lib(cfg: Config, path: Path) -> dict:
+    cli = find_kicad_cli(cfg)
+    if not cli:
+        return {"checked_with": None, "ok": None,
+                "message": "kicad-cli not found; set kicad_cli in the config"}
+    with tempfile.TemporaryDirectory() as d:
+        ok, out = upgrade_footprint_lib(cli, Path(path), Path(d) / "check.pretty")
+    return {"checked_with": cli, "ok": ok, "message": out[-2000:]}
