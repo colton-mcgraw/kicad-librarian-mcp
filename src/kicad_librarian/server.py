@@ -23,6 +23,7 @@ from .library import Librarian, LibraryError
 from .search import search_footprints, search_symbols
 from .symbols import pin_list
 from . import create as creator
+from . import live
 
 INSTRUCTIONS = """\
 Tools for managing the user's KiCad 10 part libraries (symbols, footprints, 3D models).
@@ -51,6 +52,12 @@ Ground rules:
   when the symbol chooser / footprint browser is reopened. A newly registered library
   needs a KiCad restart: relay the kicad_note returned by the tool. If library_status
   reports unregistered libraries (KiCad overwrote its table), offer register_libraries.
+- Live board tools (board_status, board_parts, check_board, board_bom, select_board_parts)
+  read the board open in KiCad's PCB editor over the IPC API (KiCad 10 has no schematic API).
+  Board footprints carry the schematic fields after Update PCB from Schematic. Use check_board
+  to find parts missing MPN/manufacturer, footprints that changed in the library, and parts
+  whose library symbol has newer fields; select_board_parts highlights them for the user.
+  board_bom(pricing=True) looks up every line at the distributors: mind Mouser's daily limit.
 - The server reloads itself when its code changes; no Claude Desktop restart is needed
   for updates (library_status shows server_reloads).
 """
@@ -441,6 +448,64 @@ def set_footprint_model(footprint: str, model: str, offset: list[float] | None =
     """Attach a 3D model (.step/.wrl path, ${VARS} allowed) to a footprint in the user's
     libraries, e.g. footprint='Power:SOIC-8_...'. replace=True removes existing models."""
     return creator.set_footprint_model(_lib(), footprint, model, offset, rotate, replace)
+
+
+# ------------------------------------------------------------------ live board (IPC API)
+@tool
+def board_status() -> dict:
+    """Check the connection to the running KiCad and report the open board."""
+    kicad, board = live.connect()
+    recs = live.read_board(board)
+    return {**live.version_info(kicad), "board": board.name, "footprints": len(recs)}
+
+
+@tool
+def board_parts(references: list[str] | None = None) -> dict:
+    """List the footprints on the open board with their fields (MPN, Manufacturer,
+    distributor numbers ...), library footprint, pads and DNP/BOM flags.
+    references: optional filter, wildcards allowed, e.g. ["U*", "R1"]."""
+    _, board = live.connect()
+    recs = live.filter_refs(live.read_board(board), references)
+    cfg = load_config()
+    for r in recs:
+        r["part_ids"] = {k: v for k in cfg.fields if (v := live.get_field(r, k, cfg))}
+    return {"board": board.name, "count": len(recs), "parts": recs}
+
+
+@tool
+def check_board(references: list[str] | None = None) -> dict:
+    """Check the open board's parts against the user's libraries: footprints missing from the
+    library tables or changed since placement (pad mismatch), missing MPN/Manufacturer, MPNs
+    with no symbol in the libraries, and library symbols that have fields the board lacks."""
+    _, board = live.connect()
+    recs = live.filter_refs(live.read_board(board), references)
+    return {"board": board.name, **live.check_parts(_lib(), recs)}
+
+
+@tool
+def board_bom(boards: int = 1, pricing: bool = False, sources: list[Source] | None = None,
+              max_lookups: int = 40) -> dict:
+    """Bill of materials of the open board, grouped by MPN (else value + footprint), with
+    distributor part numbers. pricing=True adds stock and price for `boards` boards from
+    each distributor and picks the cheapest in-stock offer per line (one lookup per line,
+    cached for a day; at most max_lookups)."""
+    if boards < 1:
+        raise LibraryError("boards must be at least 1")
+    _, board = live.connect()
+    cfg = load_config()
+    out = {"board": board.name, "boards": boards, **live.bom_lines(live.read_board(board), cfg)}
+    if pricing:
+        out["pricing_summary"] = live.price_lines(
+            out["lines"], boards, lambda pn: dist_get_part(cfg, pn, sources), max_lookups)
+    return out
+
+
+@tool
+def select_board_parts(references: list[str]) -> dict:
+    """Select footprints in the PCB editor (replacing the current selection) so the user can
+    see them, e.g. the parts check_board flagged. Wildcards allowed: ["U*", "C12"]."""
+    _, board = live.connect()
+    return live.select_refs(board, references)
 
 
 def main() -> None:

@@ -34,6 +34,11 @@ generating symbols and footprints from datasheet data.
 | `create_symbol` | Box symbol from a pin table (supplies top, grounds bottom, inputs left, outputs right) | yes |
 | `create_footprint` | SOIC/SOP/TSSOP, SOT-23, QFN/DFN, chip and pin-header footprints from package dimensions (IPC-7351 nominal) | yes |
 | `set_footprint_model` | Attach a 3D model to a footprint | yes |
+| `board_status` | Connect to the running KiCad and report the open board | – |
+| `board_parts` | Footprints on the open board with their MPN / manufacturer / distributor fields | – |
+| `check_board` | Board vs. libraries: missing fields, footprints changed in the library, MPNs not in your libraries, symbols with newer fields | – |
+| `board_bom` | BOM grouped by MPN, optionally with stock and cheapest in-stock price per line for N boards | – |
+| `select_board_parts` | Select footprints in the PCB editor (e.g. the ones check_board flagged) | selection only |
 
 Safety:
 
@@ -41,6 +46,15 @@ Safety:
 * Every changed file is backed up first to `<library_root>/.librarian-backups/<timestamp>/`.
 * Imports default to `dry_run=True` so Claude shows you the plan first.
 * After importing, the file is load-checked with `kicad-cli` when available.
+
+### Live board tools
+
+The board tools talk to the running KiCad over its IPC API (KiCad 10 covers the PCB
+editor only; schematic tools will follow with KiCad 11). Enable it once in KiCad under
+*Preferences → Plugins → Enable IPC API server*, restart KiCad, and open your board in
+the PCB editor. Board footprints carry the schematic's fields after *Update PCB from
+Schematic*, so the tools see MPN, Manufacturer and distributor numbers there. They only
+read the board (and change the selection); nothing on the board is modified.
 
 ### Getting KiCad to see changes
 
