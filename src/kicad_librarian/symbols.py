@@ -258,3 +258,20 @@ _BAD_CHARS = re.compile(r'[\s:/\\"{}()]+')
 
 def safe_symbol_name(s: str) -> str:
     return _BAD_CHARS.sub("_", s.strip()).strip("_") or "PART"
+
+
+def pin_list(node: list) -> list[dict]:
+    """Pins of a symbol node: number, name, electrical type, unit."""
+    out = []
+    for u in [node] + sexpr.find_all(node, "symbol"):
+        unit = 0
+        if u is not node:
+            m = re.search(r"_(\d+)_\d+$", str(u[1]))
+            unit = int(m.group(1)) if m else 0
+        for p in sexpr.find_all(u, "pin"):
+            name = sexpr.find(p, "name")
+            num = sexpr.find(p, "number")
+            out.append({"number": str(num[1]) if num else "", "name": str(name[1]) if name else "",
+                        "type": str(p[1]) if len(p) > 1 else "", "unit": unit})
+    out.sort(key=lambda d: [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", d["number"])])
+    return out

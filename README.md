@@ -5,7 +5,8 @@ import symbols/footprints/3D models from LCSC, keep every part tagged with MPN,
 manufacturer and distributor part numbers, and keep one-library-per-category
 libraries organised.
 
-Status: **phase 2** – local library tools, LCSC import, Mouser + DigiKey lookups and datasheets.
+Status: **phase 3** – library tools, LCSC import, Mouser + DigiKey lookups, datasheets, and
+generating symbols and footprints from datasheet data.
 
 ## What it can do
 
@@ -29,6 +30,9 @@ Status: **phase 2** – local library tools, LCSC import, Mouser + DigiKey looku
 | `match_part` | Is this part already in my libraries? Exact match or close MPN variants | – |
 | `enrich_symbol` | Fill manufacturer, description, datasheet and LCSC/Mouser/DigiKey numbers | yes |
 | `fetch_datasheet` | Download a datasheet PDF and return the text of chosen pages | cache only |
+| `create_symbol` | Box symbol from a pin table (supplies top, grounds bottom, inputs left, outputs right) | yes |
+| `create_footprint` | SOIC/SOP/TSSOP, SOT-23, QFN/DFN, chip and pin-header footprints from package dimensions (IPC-7351 nominal) | yes |
+| `set_footprint_model` | Attach a 3D model to a footprint | yes |
 
 Safety:
 
@@ -128,6 +132,11 @@ in the config.
 * "Move every connector that ended up in Misc into Connectors."
 * "Fill in Mouser and DigiKey numbers for everything in my Power library."
 * "Read the NCP1608 datasheet and check the symbol's pinout against it."
+* "This part isn't on LCSC. Make a symbol and footprint for it from the datasheet."
+
+Generated footprints use IPC-7351 nominal land math from the package drawing. They are a
+good starting point, but when the datasheet gives a recommended land pattern, compare
+against it before ordering boards.
 
 ## Development
 
