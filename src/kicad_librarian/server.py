@@ -20,6 +20,8 @@ from .config import kicad_config_dir, load_config, root_var_defined
 from .kicad_cli import check_footprint_lib, check_symbol_lib, find_kicad_cli
 from .library import Librarian, LibraryError
 from .search import search_footprints, search_symbols
+from .symbols import pin_list
+from . import create as creator
 
 INSTRUCTIONS = """\
 Tools for managing the user's KiCad 10 part libraries (symbols, footprints, 3D models).
@@ -36,6 +38,11 @@ Ground rules:
 - Typical flow for "add part X": match_part -> get_part (all distributors) ->
   import_from_lcsc if LCSC has it, otherwise create/reuse symbol + footprint ->
   enrich_symbol to fill distributor numbers. Use fetch_datasheet to check pinouts.
+- Parts not on LCSC: read the pin table and package drawing with fetch_datasheet, then
+  create_symbol and create_footprint (dry run first, show the user the pin layout and pad
+  table). Prefer an existing KiCad stock footprint (search_library kind=footprint
+  scope=all) over generating one; link stock 3D models with set_footprint_model.
+- get_symbol returns pin_list: compare it to the datasheet's pinout when asked to check a part.
 - Prefer dry_run=True first for imports and enrichment and show the user the plan.
 - Mouser allows 1,000 calls/day: don't loop search_parts over many parts needlessly.
 - Every write is backed up under <library_root>/.librarian-backups/.
@@ -183,6 +190,7 @@ def get_symbol(lib_id: str) -> dict:
         raise LibraryError(f"{lib_id} not found")
     d = info.as_dict(lib.cfg)
     d["all_properties"] = info.properties
+    d["pin_list"] = pin_list(sl.node(name))
     fp = info.properties.get("Footprint", "")
     d["footprint_exists"] = lib.footprint_exists(fp) if fp else False
     return d
@@ -361,6 +369,58 @@ def fetch_datasheet(url: str = "", part_number: str = "", pages: str = "1-5",
     out = read_pdf_text(path, pages, max_chars)
     out.update(url=url, path=str(path))
     return out
+
+
+@tool
+def create_symbol(library: str, name: str, pins: list[dict], reference: str = "U",
+                  value: str | None = None, footprint: str = "", datasheet: str = "",
+                  description: str = "", keywords: str = "", fields: dict[str, str] | None = None,
+                  dry_run: bool = True, overwrite: bool = False) -> dict:
+    """Create a box symbol from a pin table, e.g. read from the datasheet with fetch_datasheet.
+
+    pins: [{"number": "1", "name": "FB", "type": "input", "side": "left"}, ...]
+    type: input, output, bidirectional, tri_state, passive, power_in, power_out,
+          open_collector, open_emitter, no_connect, unspecified, free
+    side (optional): left, right, top, bottom. Without it, supplies go top, grounds bottom,
+          inputs left, outputs right, the rest balanced by pin number.
+    fields: extra properties, e.g. {"mpn": "...", "manufacturer": "..."} (logical names map to
+          the user's configured field names). The symbol is named after `name` (use the MPN).
+    Dry run by default: returns the layout so it can be reviewed before writing."""
+    return creator.create_symbol(_lib(), library, name, pins, reference=reference, value=value,
+                                 footprint=footprint, datasheet=datasheet, description=description,
+                                 keywords=keywords, fields=fields or {}, dry_run=dry_run,
+                                 overwrite=overwrite)
+
+
+@tool
+def create_footprint(library: str, package: Literal["gullwing", "sot23", "nolead", "chip", "header"],
+                     params: dict, name: str | None = None, model: str | None = None,
+                     dry_run: bool = True, overwrite: bool = False) -> dict:
+    """Generate a footprint from package-drawing dimensions (mm, nominal values) using
+    IPC-7351 nominal land math. First check search_library(kind='footprint', scope='all'):
+    KiCad's stock footprints are preferred when one matches.
+
+    package / params:
+      gullwing (SOIC/SOP/SSOP/TSSOP/MSOP): pins, pitch, span (lead tip to tip, 'E'),
+               body_length ('D'), body_width ('E1'), lead_length ('L'), lead_width ('b'),
+               exposed_pad [w, h] optional
+      sot23:   pins (3/5/6), optional pitch, span, body_length, body_width, lead_length, lead_width
+      nolead (QFN/DFN/SON): pins, pitch, body_length, body_width, terminal_length ('L'),
+               terminal_width ('b'), sides (4=QFN, 2=DFN), exposed_pad [w, h] optional
+      chip:    size ('0402', '0603', ...) or length, width, terminal_length; prefix (R/C/L/D)
+      header:  pins, rows (1/2), pitch (2.54), drill, pad
+    model: optional 3D model path, e.g. '${KICAD10_3DMODEL_DIR}/Package_SO.3dshapes/SOIC-8_3.9x4.9mm_P1.27mm.step'.
+    Dry run by default: returns pad positions/sizes for review."""
+    return creator.create_footprint(_lib(), library, package, params, name=name, model=model,
+                                    dry_run=dry_run, overwrite=overwrite)
+
+
+@tool
+def set_footprint_model(footprint: str, model: str, offset: list[float] | None = None,
+                        rotate: list[float] | None = None, replace: bool = True) -> dict:
+    """Attach a 3D model (.step/.wrl path, ${VARS} allowed) to a footprint in the user's
+    libraries, e.g. footprint='Power:SOIC-8_...'. replace=True removes existing models."""
+    return creator.set_footprint_model(_lib(), footprint, model, offset, rotate, replace)
 
 
 def main() -> None:
