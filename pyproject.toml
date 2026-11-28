@@ -1,14 +1,23 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
 name = "kicad-librarian-mcp"
-version = "0.1.0"
+dynamic = ["version"]
 description = "MCP server that helps Claude manage KiCad 10 part libraries"
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "GPL-2.0" }
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+keywords = ["kicad", "mcp", "eda", "pcb", "lcsc", "claude"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Topic :: Scientific/Engineering :: Electronic Design Automation (EDA)",
+    "Programming Language :: Python :: 3",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+]
 dependencies = [
     "mcp>=2.3,<3",
     # AGPL-3.0 converter, only ever run as a separate process (python -m easyeda2kicad)
@@ -20,8 +29,16 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8"]
 
+[project.urls]
+Repository = "https://github.com/colton-mcgraw/kicad-librarian-mcp"
+Issues = "https://github.com/colton-mcgraw/kicad-librarian-mcp/issues"
+Changelog = "https://github.com/colton-mcgraw/kicad-librarian-mcp/blob/main/CHANGELOG.md"
+
 [project.scripts]
 kicad-librarian-mcp = "kicad_librarian.server:main"
+
+[tool.hatch.version]
+path = "src/kicad_librarian/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/kicad_librarian"]

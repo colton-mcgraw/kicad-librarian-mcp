@@ -503,10 +503,29 @@ def _block(text: str, start: int) -> int:
 
 
 def _find(text: str, head: str, start: int = 0, end: int | None = None) -> tuple[int, int] | None:
-    m = re.compile(r"\(" + re.escape(head) + r"[\s)]").search(text, start, end if end is not None else len(text))
-    if not m:
-        return None
-    return m.start(), _block(text, m.start())
+    """(start, end) of the first ``(head ...)`` expression in text[start:end].
+
+    Quoted strings are skipped, so a title or comment that happens to contain
+    "(setup " is never mistaken for the section. `start` must lie outside a string.
+    """
+    end = len(text) if end is None else end
+    token = "(" + head
+    i, in_str = start, False
+    while i < end:
+        c = text[i]
+        if in_str:
+            if c == "\\":
+                i += 1
+            elif c == '"':
+                in_str = False
+        elif c == '"':
+            in_str = True
+        elif c == "(" and text.startswith(token, i):
+            after = text[i + len(token):i + len(token) + 1]
+            if after == ")" or after.isspace():
+                return i, _block(text, i)
+        i += 1
+    return None
 
 
 def read_board_setup(pcb_text: str) -> dict:
@@ -586,7 +605,7 @@ def apply_board(pcb_text: str, board: dict) -> tuple[str, list[str], list[str]]:
         line_start = pcb_text.rfind("\n", 0, st[0]) + 1
         pcb_text = pcb_text[:line_start] + new + pcb_text[st[1]:]
     else:
-        ins = pcb_text.index("(setup", s[0]) + len("(setup")
+        ins = s[0] + len("(setup")
         pcb_text = pcb_text[:ins] + "\n" + new + pcb_text[ins:]
     acts.append(f"stackup: {b['copper_layers']} copper layers, finish {b.get('finish', 'None')}")
     return pcb_text, acts, skipped

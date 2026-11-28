@@ -1,8 +1,13 @@
-"""Hot reload: run the MCP server as a child process and restart it when the code changes.
+"""Hot reload for development: run the MCP server as a child process and restart it
+when the code changes.
 
-Claude Desktop starts ``kicad-librarian-mcp`` once and keeps it for the whole
-session, so after a ``git pull`` the old code would keep running until Desktop
-is fully quit. This supervisor sits between Desktop and the real server:
+Off by default; start the server with ``--reload`` or KICAD_LIBRARIAN_RELOAD=1. It is
+meant for a source checkout you are editing. On an installed copy it could restart
+into files that ``pip`` is still half-way through replacing.
+
+Claude Desktop starts the server once and keeps it for the whole session, so
+after an edit the old code would keep running until Desktop is fully quit. This
+supervisor sits between Desktop and the real server:
 
 * it passes the newline-delimited JSON-RPC messages through unchanged;
 * before forwarding each request it checks the package's ``.py`` files, and if

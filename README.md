@@ -5,8 +5,10 @@ import symbols/footprints/3D models from LCSC, keep every part tagged with MPN,
 manufacturer and distributor part numbers, and keep one-library-per-category
 libraries organised.
 
-Status: **phase 3** – library tools, LCSC import, Mouser + DigiKey lookups, datasheets, and
-generating symbols and footprints from datasheet data.
+Status: **alpha (0.1.0)**. Library tools, LCSC import, Mouser + DigiKey lookups, datasheets,
+generated symbols and footprints, live board checks and project setup profiles are in
+place. Developed and used on Windows; Linux is covered by the tests, macOS is untested. See
+[Known limitations](#known-limitations) and the [changelog](CHANGELOG.md).
 
 ## What it can do
 
@@ -45,6 +47,9 @@ generating symbols and footprints from datasheet data.
 | `check_board` | Board vs. libraries: missing fields, footprints changed in the library, MPNs not in your libraries, symbols with newer fields | – |
 | `board_bom` | BOM grouped by MPN, optionally with stock and cheapest in-stock price per line for N boards | – |
 | `select_board_parts` | Select footprints in the PCB editor (e.g. the ones check_board flagged) | selection only |
+
+Every tool carries MCP hints (read-only, destructive, idempotent, open-world) matching the
+*Writes?* column, so clients can ask for confirmation only where it matters.
 
 Safety:
 
@@ -101,12 +106,9 @@ Category names must not clash with KiCad's stock libraries (`Analog`, `Interface
 
 ### Updating the server
 
-`kicad-librarian-mcp` runs the actual server as a child process and restarts it
-when the code changes. After `git pull` (and `pip install -e .` if dependencies
-changed), the next tool call uses the new code, with no Claude Desktop restart.
-`library_status` shows `server_reloads`. Changes to `supervisor.py` itself still need
-a full Claude Desktop restart (quit it from the tray icon). Set
-`KICAD_LIBRARIAN_NO_RELOAD=1` to run the server without the supervisor.
+Quit Claude Desktop from the tray icon (closing the window leaves the server running),
+update (`git pull`, then `pip install -e .` if dependencies changed), and start it again.
+`library_status` shows the running `version`.
 
 ## Why files, not the KiCad IPC API?
 
@@ -118,7 +120,7 @@ server edits the library files directly (they are plain S-expressions) and uses
 
 ## Install
 
-Requires Python 3.11+ and KiCad 10.
+Requires Python 3.11+ and KiCad 10 on Windows or Linux.
 
 ```bash
 git clone https://github.com/colton-mcgraw/kicad-librarian-mcp.git
@@ -132,6 +134,7 @@ Then copy `examples/config.toml` to
 
 * Windows: `%APPDATA%\kicad-librarian\config.toml`
 * Linux: `~/.config/kicad-librarian/config.toml`
+* macOS (untested): `~/Library/Application Support/kicad-librarian/config.toml`
 
 and set `library_root` to the folder holding your category libraries.
 
@@ -206,6 +209,20 @@ Generated footprints use IPC-7351 nominal land math from the package drawing. Th
 good starting point, but when the datasheet gives a recommended land pattern, compare
 against it before ordering boards.
 
+## Known limitations
+
+* **KiCad 10 only.** Its API covers the PCB editor, so there are no schematic tools yet,
+  and a newly registered library needs a KiCad restart (see *Getting KiCad to see changes*).
+* **Project settings are written only while the project is closed in KiCad.** With it
+  open, only text variables can be set.
+* **LCSC search and import use unofficial endpoints** (jlcsearch, EasyEDA) that can
+  change or disappear without notice. Mouser and DigiKey use their official APIs.
+* **Generated footprints are IPC-7351 nominal**, and generated symbols are plain boxes.
+  Check both against the datasheet before ordering boards.
+* **macOS is untested.** The paths are in place and CI runs the tests there, but nobody
+  has used it with a real KiCad install.
+* Distributor keys sit in plain text in the config file.
+
 ## Development
 
 ```bash
@@ -213,11 +230,21 @@ pip install -e '.[dev]'
 pytest
 ```
 
-Tests use a fake KiCad config directory and never touch real libraries.
+Tests use a fake KiCad config directory and never touch real libraries. A few tests run
+the real `kicad-cli` to confirm KiCad loads what the server writes; they are skipped when
+KiCad isn't installed.
+
+**Hot reload.** Start the server with `--reload` (`"args": ["-m", "kicad_librarian", "--reload"]`
+in the Claude Desktop config) or set `KICAD_LIBRARIAN_RELOAD=1`, and it runs under a
+supervisor that restarts it whenever a `.py` file in the package changes, so the next tool
+call uses the new code without restarting Claude Desktop. `library_status` shows
+`server_reloads`. Changes to `supervisor.py` itself still need a Desktop restart. This is
+off by default and meant for a source checkout only: on an installed copy it could
+restart into files an upgrade is still replacing.
 
 ## Licensing
 
-GPL-2.0 (see LICENSE). LCSC import runs [easyeda2kicad](https://github.com/uPesy/easyeda2kicad.py)
+GPL-3.0-or-later, the same licence as KiCad (see LICENSE). LCSC import runs [easyeda2kicad](https://github.com/uPesy/easyeda2kicad.py)
 (AGPL-3.0) as a separate process; it is not linked into this code. PDF text uses
 [pypdf](https://github.com/py-pdf/pypdf) (BSD). LCSC search
 uses the community [jlcsearch](https://jlcsearch.tscircuit.com) index. Both rely

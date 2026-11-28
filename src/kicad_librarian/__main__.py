@@ -1,4 +1,5 @@
-"""``python -m kicad_librarian``: same as the kicad-librarian-mcp command.
+"""``python -m kicad_librarian``: same as the kicad-librarian-mcp command
+(add ``--reload`` when developing, see supervisor.py).
 
 Claude Desktop should launch the server this way (command = the venv's python,
 args = ["-m", "kicad_librarian"]). On Windows a running kicad-librarian-mcp.exe is
