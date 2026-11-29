@@ -1,0 +1,96 @@
+# Builds the standalone executables (Python and all dependencies bundled, one file per
+# OS) and, for a version tag, publishes them as a GitHub release.
+#
+#   git tag v0.1.0 && git push origin v0.1.0
+#
+# The tag must match __version__ in src/kicad_librarian/__init__.py. Tags with a
+# pre-release suffix (v0.1.0a1, v0.2.0rc1) are published as pre-releases.
+# "Run workflow" on the Actions page builds without releasing, to try a build out.
+name: release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            asset: kicad-librarian-windows-x64.exe
+            built: kicad-librarian.exe
+          - os: macos-latest          # Apple Silicon
+            asset: kicad-librarian-macos-arm64
+            built: kicad-librarian
+          - os: ubuntu-latest
+            asset: kicad-librarian-linux-x64
+            built: kicad-librarian
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install
+        run: pip install ".[dev,build]"
+      - name: Tag matches version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(python -c "import kicad_librarian; print(kicad_librarian.__version__)")
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match __version__ $version"
+            exit 1
+          fi
+      - name: Tests
+        run: pytest -q
+      - name: Build
+        run: >
+          pyinstaller --noconfirm --clean --onefile --console
+          --name kicad-librarian
+          --collect-data kicad_librarian
+          packaging/app.py
+      - name: Smoke test the executable
+        env:
+          KICAD_LIBRARIAN_CONFIG: ${{ runner.temp }}/librarian/config.toml
+        run: |
+          app="dist/${{ matrix.built }}"
+          "$app" --version
+          "$app" --selftest
+          "$app" --run-module easyeda2kicad --help > /dev/null
+          "$app" setup --dry-run --no-kicad --no-claude --library-root "$RUNNER_TEMP/libs"
+          mv "$app" "dist/${{ matrix.asset }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: dist/${{ matrix.asset }}
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp install.py dist/
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+          flags=""
+          if [[ "$GITHUB_REF_NAME" =~ (a|b|rc)[0-9]+$ ]]; then flags="--prerelease"; fi
+          gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes $flags

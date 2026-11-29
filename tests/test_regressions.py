@@ -43,13 +43,14 @@ def test_nested_table_rows_are_followed(env):
 def test_crash_message_reaches_client():
     from mcp.server.mcpserver.exceptions import ToolError
 
-    from kicad_librarian.server import tool
+    from kicad_librarian.server import mcp, tool
 
     @tool
     def boom_tool() -> dict:
         """test"""
         raise UnicodeEncodeError("charmap", "安", 0, 1, "character maps to <undefined>")
 
+    mcp.remove_tool("boom_tool")  # keep the real tool list clean for other tests
     with pytest.raises(ToolError) as ei:
         boom_tool()
     assert "UnicodeEncodeError" in str(ei.value)

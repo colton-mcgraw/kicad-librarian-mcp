@@ -5,12 +5,14 @@ from __future__ import annotations
 import functools
 import os
 import logging
+import sys
 import traceback
 from pathlib import Path
 from typing import Literal
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import ToolAnnotations
 
 from . import __version__, lcsc
 from .audit import audit
@@ -20,6 +22,7 @@ from .classify import classify
 from .config import kicad_config_dir, load_config, root_var_defined
 from .kicad_cli import check_footprint_lib, check_symbol_lib, find_kicad_cli
 from .library import Librarian, LibraryError
+from .runtime import setup_command
 from .search import search_footprints, search_symbols
 from .symbols import pin_list
 from . import create as creator
@@ -67,8 +70,6 @@ Ground rules:
   to the project files only while the project is closed in KiCad; sections KiCad's API can
   set are applied live when it's open. Fab limits change: when building a profile from a fab,
   read its current capabilities page and cite it in `source`.
-- The server reloads itself when its code changes; no Claude Desktop restart is needed
-  for updates (library_status shows server_reloads).
 """
 
 mcp = MCPServer("kicad-librarian", instructions=INSTRUCTIONS, version=__version__)
@@ -77,25 +78,40 @@ mcp = MCPServer("kicad-librarian", instructions=INSTRUCTIONS, version=__version_
 log = logging.getLogger("kicad_librarian")
 
 
-def tool(fn):
-    """Register a tool; turn unexpected crashes into readable errors.
+def tool(fn=None, *, read_only: bool = False, destructive: bool = False,
+         idempotent: bool = False, open_world: bool = False):
+    """Register a tool with its MCP hints; turn unexpected crashes into readable errors.
 
-    Without this the SDK reports only "Error executing tool <name>", which
+    read_only:   changes nothing the user would notice (response caches don't count)
+    destructive: may replace or remove existing data (always backed up first);
+                 False on a writing tool means it only adds
+    idempotent:  calling it again with the same arguments changes nothing more
+    open_world:  talks to a distributor or downloads a file
+
+    Without the wrapper the SDK reports only "Error executing tool <name>", which
     hides the cause from Claude and the user.
     """
-    @functools.wraps(fn)
-    def wrapper(*args, **kwargs):
-        try:
-            return fn(*args, **kwargs)
-        except ToolError:
-            raise
-        except Exception as exc:  # noqa: BLE001
-            log.exception("tool %s failed", fn.__name__)
-            tb = traceback.extract_tb(exc.__traceback__)
-            where = "; ".join(f"{Path(f.filename).name}:{f.lineno} in {f.name}" for f in tb[-4:])
-            raise ToolError(f"{type(exc).__name__}: {exc} (at {where})") from exc
+    hints = ToolAnnotations(read_only_hint=read_only,
+                            destructive_hint=destructive and not read_only,
+                            idempotent_hint=idempotent or read_only,
+                            open_world_hint=open_world)
 
-    return mcp.tool()(wrapper)
+    def register(fn):
+        @functools.wraps(fn)
+        def wrapper(*args, **kwargs):
+            try:
+                return fn(*args, **kwargs)
+            except ToolError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                log.exception("tool %s failed", fn.__name__)
+                tb = traceback.extract_tb(exc.__traceback__)
+                where = "; ".join(f"{Path(f.filename).name}:{f.lineno} in {f.name}" for f in tb[-4:])
+                raise ToolError(f"{type(exc).__name__}: {exc} (at {where})") from exc
+
+        return mcp.tool(annotations=hints)(wrapper)
+
+    return register(fn) if fn is not None else register
 
 
 def _lib(project_dir: str | None = None) -> Librarian:
@@ -109,7 +125,7 @@ def _split_id(lib_id: str) -> tuple[str, str]:
     return a, b
 
 
-@tool
+@tool(read_only=True)
 def library_status() -> dict:
     """Show configuration: where libraries and KiCad settings are, and whether writes are enabled.
     Call this first in a session."""
@@ -134,6 +150,10 @@ def library_status() -> dict:
             "overwritten the table while it was open): "
             + ", ".join(f"{u['kind']} '{u['nickname']}'" for u in unregistered)
             + ". register_libraries adds them back.")
+    if cfg.library_root is None:
+        warnings.append(
+            "library_root is not set, so nothing can be written. Ask the user to run the setup "
+            f"once in a terminal: {setup_command()}")
     if cfg.library_root and not user_sym:
         warnings.append(f"No registered symbol libraries are under library_root ({cfg.library_root}).")
     return {
@@ -156,7 +176,7 @@ def library_status() -> dict:
     }
 
 
-@tool
+@tool(read_only=True)
 def list_libraries(kind: Literal["symbol", "footprint", "both"] = "both",
                    scope: Literal["user", "all"] = "user",
                    project_dir: str | None = None) -> list[dict]:
@@ -177,7 +197,7 @@ def list_libraries(kind: Literal["symbol", "footprint", "both"] = "both",
     return out
 
 
-@tool
+@tool(read_only=True)
 def search_library(query: str, kind: Literal["symbol", "footprint"] = "symbol",
                    scope: Literal["user", "all"] = "user", limit: int = 25,
                    project_dir: str | None = None) -> list[dict]:
@@ -189,7 +209,7 @@ def search_library(query: str, kind: Literal["symbol", "footprint"] = "symbol",
     return search_footprints(lib, query, scope, limit)
 
 
-@tool
+@tool(read_only=True)
 def find_part(mpn: str | None = None, lcsc: str | None = None, mouser: str | None = None,
               digikey: str | None = None) -> list[dict]:
     """Exact lookup in the user's libraries by MPN or distributor part number
@@ -208,7 +228,7 @@ def find_part(mpn: str | None = None, lcsc: str | None = None, mouser: str | Non
     return out
 
 
-@tool
+@tool(read_only=True)
 def get_symbol(lib_id: str) -> dict:
     """Full details of one symbol, e.g. lib_id='Power:TPS62130'."""
     lib = _lib()
@@ -225,7 +245,7 @@ def get_symbol(lib_id: str) -> dict:
     return d
 
 
-@tool
+@tool(destructive=True, idempotent=True)
 def update_symbol_fields(lib_id: str, fields: dict[str, str],
                          remove: list[str] | None = None) -> dict:
     """Set symbol fields. Keys may be logical names (mpn, manufacturer, lcsc, mouser, digikey),
@@ -250,7 +270,7 @@ def update_symbol_fields(lib_id: str, fields: dict[str, str],
     return {"symbol": lib_id, "changes": changes}
 
 
-@tool
+@tool(read_only=True)
 def classify_part(description: str = "", keywords: str = "", value: str = "",
                   reference: str = "", distributor_category: str = "") -> list[dict]:
     """Suggest which category library a part belongs in. Pass whatever is known; the
@@ -261,14 +281,14 @@ def classify_part(description: str = "", keywords: str = "", value: str = "",
                     existing_libraries=[e.nickname for e in lib.user_entries("symbol")])
 
 
-@tool
+@tool(read_only=True)
 def audit_libraries(library: str | None = None, check_categories: bool = True) -> dict:
     """Check the user's libraries for missing MPN/manufacturer/distributor numbers, missing or
     broken footprints, missing datasheets, duplicate MPNs and parts that look mis-categorised."""
     return audit(_lib(), library, check_categories)
 
 
-@tool
+@tool(idempotent=True)
 def create_category_library(category: str, dry_run: bool = False) -> dict:
     """Create a symbol library and footprint library for a new category under library_root
     and register both in KiCad's global library tables. KiCad must be restarted to see them."""
@@ -277,14 +297,14 @@ def create_category_library(category: str, dry_run: bool = False) -> dict:
     return _lib().ensure_category_libs(category, dry_run=dry_run)
 
 
-@tool
+@tool(idempotent=True)
 def register_libraries(dry_run: bool = True) -> dict:
     """Register libraries that exist under library_root but are missing from KiCad's global
     library tables (library_status lists them). Dry run by default."""
     return _lib().register_libraries(dry_run=dry_run)
 
 
-@tool
+@tool(destructive=True)
 def move_symbol(lib_id: str, target_library: str, create_library: bool = False) -> dict:
     """Move a symbol to another (category) symbol library. The footprint link is unchanged.
     Schematics that use the old lib_id keep their embedded copy; KiCad's 'Change Symbols'
@@ -321,7 +341,7 @@ def move_symbol(lib_id: str, target_library: str, create_library: bool = False) 
     return {"status": "moved", "from": lib_id, "to": f"{target_library}:{name}"}
 
 
-@tool
+@tool(read_only=True)
 def validate_library(library: str, kind: Literal["symbol", "footprint"] = "symbol") -> dict:
     """Check that KiCad can load a library, using kicad-cli (re-saves to a temp file)."""
     lib = _lib()
@@ -331,14 +351,14 @@ def validate_library(library: str, kind: Literal["symbol", "footprint"] = "symbo
     return check_footprint_lib(lib.cfg, e.path)
 
 
-@tool
+@tool(read_only=True, open_world=True)
 def search_lcsc(query: str, limit: int = 20) -> list[dict]:
     """Search LCSC/JLCPCB parts (stock, price, package, basic/extended) via the public
     jlcsearch index. No API key needed."""
     return lcsc.search(query, limit)
 
 
-@tool
+@tool(destructive=True, open_world=True)
 def import_from_lcsc(lcsc_id: str, category: str | None = None, dry_run: bool = True,
                      overwrite: bool = False) -> dict:
     """Import an LCSC part (symbol, footprint, 3D model from EasyEDA) into the user's category
@@ -353,7 +373,7 @@ def import_from_lcsc(lcsc_id: str, category: str | None = None, dry_run: bool = 
 Source = Literal["lcsc", "mouser", "digikey"]
 
 
-@tool
+@tool(read_only=True, open_world=True)
 def search_parts(query: str, sources: list[Source] | None = None, limit: int = 10) -> dict:
     """Search LCSC, Mouser and DigiKey at once (only the configured ones) by keyword or part
     number. Results are merged by MPN: one record per part with description, datasheet,
@@ -361,7 +381,7 @@ def search_parts(query: str, sources: list[Source] | None = None, limit: int = 1
     return dist_search(load_config(), query, sources, limit)
 
 
-@tool
+@tool(read_only=True, open_world=True)
 def get_part(part_number: str, sources: list[Source] | None = None) -> dict:
     """Exact lookup of one part by MPN or any distributor part number (e.g. 'C46220',
     '863-NCP1608BDR2G', 'NCP1608BDR2GOSCT-ND'), merged across distributors, with full
@@ -369,7 +389,7 @@ def get_part(part_number: str, sources: list[Source] | None = None) -> dict:
     return dist_get_part(load_config(), part_number, sources)
 
 
-@tool
+@tool(read_only=True)
 def match_part(mpn: str = "", lcsc: str = "", mouser: str = "", digikey: str = "") -> dict:
     """Is this part already in the user's libraries? Exact match on MPN or distributor
     numbers, otherwise symbols with a closely related MPN (packaging / grade variants).
@@ -377,7 +397,7 @@ def match_part(mpn: str = "", lcsc: str = "", mouser: str = "", digikey: str = "
     return do_match(_lib(), mpn, lcsc, mouser, digikey)
 
 
-@tool
+@tool(destructive=True, open_world=True)
 def enrich_symbol(lib_id: str, dry_run: bool = True, overwrite: bool = False,
                   sources: list[Source] | None = None) -> dict:
     """Fill a symbol's Manufacturer, Description, Datasheet and LCSC/Mouser/DigiKey numbers
@@ -386,7 +406,7 @@ def enrich_symbol(lib_id: str, dry_run: bool = True, overwrite: bool = False,
     return do_enrich(_lib(), lib_id, overwrite=overwrite, dry_run=dry_run, sources=sources)
 
 
-@tool
+@tool(read_only=True, open_world=True)
 def fetch_datasheet(url: str = "", part_number: str = "", pages: str = "1-5",
                     max_chars: int = 30000) -> dict:
     """Download a datasheet PDF (by URL, or found via get_part for a part number), cache it
@@ -407,7 +427,7 @@ def fetch_datasheet(url: str = "", part_number: str = "", pages: str = "1-5",
     return out
 
 
-@tool
+@tool(destructive=True)
 def create_symbol(library: str, name: str, pins: list[dict], reference: str = "U",
                   value: str | None = None, footprint: str = "", datasheet: str = "",
                   description: str = "", keywords: str = "", fields: dict[str, str] | None = None,
@@ -428,7 +448,7 @@ def create_symbol(library: str, name: str, pins: list[dict], reference: str = "U
                                  overwrite=overwrite)
 
 
-@tool
+@tool(destructive=True)
 def create_footprint(library: str, package: Literal["gullwing", "sot23", "nolead", "chip", "header"],
                      params: dict, name: str | None = None, model: str | None = None,
                      dry_run: bool = True, overwrite: bool = False) -> dict:
@@ -451,7 +471,7 @@ def create_footprint(library: str, package: Literal["gullwing", "sot23", "nolead
                                     dry_run=dry_run, overwrite=overwrite)
 
 
-@tool
+@tool(destructive=True, idempotent=True)
 def set_footprint_model(footprint: str, model: str, offset: list[float] | None = None,
                         rotate: list[float] | None = None, replace: bool = True) -> dict:
     """Attach a 3D model (.step/.wrl path, ${VARS} allowed) to a footprint in the user's
@@ -460,7 +480,7 @@ def set_footprint_model(footprint: str, model: str, offset: list[float] | None =
 
 
 # ------------------------------------------------------------------ live board (IPC API)
-@tool
+@tool(read_only=True)
 def board_status() -> dict:
     """Check the connection to the running KiCad and report the open board."""
     kicad, board = live.connect()
@@ -468,7 +488,7 @@ def board_status() -> dict:
     return {**live.version_info(kicad), "board": board.name, "footprints": len(recs)}
 
 
-@tool
+@tool(read_only=True)
 def board_parts(references: list[str] | None = None) -> dict:
     """List the footprints on the open board with their fields (MPN, Manufacturer,
     distributor numbers ...), library footprint, pads and DNP/BOM flags.
@@ -481,7 +501,7 @@ def board_parts(references: list[str] | None = None) -> dict:
     return {"board": board.name, "count": len(recs), "parts": recs}
 
 
-@tool
+@tool(read_only=True)
 def check_board(references: list[str] | None = None) -> dict:
     """Check the open board's parts against the user's libraries: footprints missing from the
     library tables or changed since placement (pad mismatch), missing MPN/Manufacturer, MPNs
@@ -491,7 +511,7 @@ def check_board(references: list[str] | None = None) -> dict:
     return {"board": board.name, **live.check_parts(_lib(), recs)}
 
 
-@tool
+@tool(read_only=True, open_world=True)
 def board_bom(boards: int = 1, pricing: bool = False, sources: list[Source] | None = None,
               max_lookups: int = 40) -> dict:
     """Bill of materials of the open board, grouped by MPN (else value + footprint), with
@@ -509,7 +529,7 @@ def board_bom(boards: int = 1, pricing: bool = False, sources: list[Source] | No
     return out
 
 
-@tool
+@tool(idempotent=True)
 def select_board_parts(references: list[str]) -> dict:
     """Select footprints in the PCB editor (replacing the current selection) so the user can
     see them, e.g. the parts check_board flagged. Wildcards allowed: ["U*", "C12"]."""
@@ -518,20 +538,20 @@ def select_board_parts(references: list[str]) -> dict:
 
 
 # ------------------------------------------------------------------ project setup profiles
-@tool
+@tool(read_only=True)
 def list_profiles() -> list[dict]:
     """Project setup profiles: built-in fab starters (JLCPCB, PCBWay) and the user's own."""
     return projects.list_profiles()
 
 
-@tool
+@tool(read_only=True)
 def get_profile(name: str) -> dict:
     """Full contents of a profile: board/stackup, design rules, presets, net classes,
     defaults, text variables, custom DRC rules. All lengths in mm."""
     return projects.load_profile(name)
 
 
-@tool
+@tool(destructive=True)
 def save_profile(profile: dict, overwrite: bool = False) -> dict:
     """Save a profile to the user's profile folder. Shape (all lengths mm):
     {name, description, source,
@@ -549,7 +569,7 @@ def save_profile(profile: dict, overwrite: bool = False) -> dict:
     return projects.save_profile(profile, overwrite=overwrite)
 
 
-@tool
+@tool(destructive=True)
 def capture_profile(project: str, name: str, save: bool = False, overwrite: bool = False) -> dict:
     """Read a project's setup (path to its folder or .kicad_pro) into a profile. save=True
     stores it in the user's profiles."""
@@ -560,13 +580,13 @@ def capture_profile(project: str, name: str, save: bool = False, overwrite: bool
     return out
 
 
-@tool
+@tool(read_only=True)
 def compare_project(project: str, profile: str) -> dict:
     """Differences between a project's saved setup and a profile."""
     return projects.compare(projects.find_project(project), projects.load_profile(profile))
 
 
-@tool
+@tool(destructive=True, idempotent=True)
 def apply_profile(project: str, profile: str, sections: list[str] | None = None,
                   dry_run: bool = True) -> dict:
     """Apply a profile to a project. sections: any of rules, presets, defaults, netclasses,
@@ -581,7 +601,7 @@ def apply_profile(project: str, profile: str, sections: list[str] | None = None,
     return res
 
 
-@tool
+@tool()
 def new_project(directory: str, name: str, profile: str, dry_run: bool = True) -> dict:
     """Create <directory>/<name>/ with a project, empty schematic and board set up from a
     profile (rules, presets, net classes, stackup, custom rules). Dry run by default."""
@@ -592,7 +612,7 @@ def new_project(directory: str, name: str, profile: str, dry_run: bool = True) -
     return res
 
 
-@tool
+@tool(destructive=True)
 def save_template(profile: str, template_name: str | None = None, dry_run: bool = True,
                   overwrite: bool = False) -> dict:
     """Write a profile as a KiCad project template in the user template folder, so it shows
@@ -606,11 +626,42 @@ def save_template(profile: str, template_name: str | None = None, dry_run: bool 
 
 
 def main() -> None:
-    """Entry point. By default a supervisor runs the server in a child process and
-    restarts it when the code changes; ``--serve`` (or KICAD_LIBRARIAN_NO_RELOAD=1)
-    runs the server directly."""
-    import sys
-    if "--serve" in sys.argv[1:] or os.environ.get("KICAD_LIBRARIAN_NO_RELOAD"):
+    """Entry point.
+
+    setup ...      one-time setup (installer.py)
+    --serve        run the MCP server (also the default when a client starts it)
+    --reload       development: run under a supervisor that restarts the server when the
+                   code changes (or KICAD_LIBRARIAN_RELOAD=1). Off by default because an
+                   upgrade in progress would be picked up half-written.
+    --version, --selftest
+
+    The standalone executable, started with no arguments from a terminal or by
+    double-clicking it, runs the setup: that is what a person wants, while a client
+    always starts it through pipes.
+    """
+    from . import runtime
+    args = sys.argv[1:]
+    if args[:1] == ["--version"]:
+        print(f"kicad-librarian {__version__}")
+        return
+    if args[:1] == ["--selftest"]:
+        sys.exit(runtime.selftest())
+    if args[:1] == ["--run-module"] and len(args) > 1:
+        sys.exit(runtime.run_module(args[1], args[2:]))
+    if args[:1] == ["setup"]:
+        from .installer import main as setup_main
+        sys.exit(setup_main(args[1:]))
+    if runtime.FROZEN and not args and sys.stdin is not None and sys.stdin.isatty():
+        from .installer import main as setup_main
+        code = setup_main([])
+        try:
+            print()
+            input("Press Enter to close this window.")
+        except (EOFError, KeyboardInterrupt):
+            pass
+        sys.exit(code)
+    reload = "--reload" in args or os.environ.get("KICAD_LIBRARIAN_RELOAD", "") not in ("", "0")
+    if "--serve" in args or not reload or runtime.FROZEN:
         mcp.run()
         return
     from .supervisor import run_supervised
