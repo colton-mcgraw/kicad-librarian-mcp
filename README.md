@@ -5,7 +5,7 @@ import symbols/footprints/3D models from LCSC, keep every part tagged with MPN,
 manufacturer and distributor part numbers, and keep one-library-per-category
 libraries organised.
 
-Status: **alpha (0.1.0)**. Library tools, LCSC import, Mouser + DigiKey lookups, datasheets,
+Status: **alpha (0.1.0a1)**. Library tools, LCSC import, Mouser + DigiKey lookups, datasheets,
 generated symbols and footprints, live board checks and project setup profiles are in
 place. Developed and used on Windows; Linux is covered by the tests, macOS is untested. See
 [Known limitations](#known-limitations) and the [changelog](CHANGELOG.md).
@@ -104,12 +104,6 @@ KiCad 10's API has no way to reload libraries, so:
 Category names must not clash with KiCad's stock libraries (`Analog`, `Interface`,
 `Sensor`, `Connector`, …). The defaults use `Analog_ICs` and `Interface_ICs` for that reason.
 
-### Updating the server
-
-Quit Claude Desktop from the tray icon (closing the window leaves the server running),
-update (`git pull`, then `pip install -e .` if dependencies changed), and start it again.
-`library_status` shows the running `version`.
-
 ## Why files, not the KiCad IPC API?
 
 KiCad 10's IPC API only talks to the PCB editor. It has no access to symbol
@@ -120,28 +114,91 @@ server edits the library files directly (they are plain S-expressions) and uses
 
 ## Install
 
-Requires Python 3.11+ and KiCad 10 on Windows or Linux.
+You need KiCad 10 on Windows, Linux or macOS (untested). Start KiCad once before
+installing (open the symbol and footprint editors so it creates its library tables),
+then close it.
+
+### The app (nothing else to install)
+
+Download the file for your system from the
+[latest release](https://github.com/colton-mcgraw/kicad-librarian-mcp/releases/latest).
+It contains Python and everything else the server needs.
+
+* **Windows:** double-click `kicad-librarian-windows-x64.exe`. Windows may say it
+  "protected your PC" because the file isn't signed: choose *More info → Run anyway*.
+* **macOS (Apple Silicon):** in Terminal, `chmod +x kicad-librarian-macos-arm64`,
+  then `xattr -d com.apple.quarantine kicad-librarian-macos-arm64` (the file isn't
+  signed, so macOS blocks it otherwise) and `./kicad-librarian-macos-arm64`.
+* **Linux:** `chmod +x kicad-librarian-linux-x64 && ./kicad-librarian-linux-x64` in a
+  terminal.
+
+It runs the setup described below, keeps a copy of itself in your user folder
+(`%LOCALAPPDATA%\kicad-librarian\bin` on Windows) and points Claude Desktop at that
+copy, so the download can be deleted. To update, quit Claude Desktop from its tray icon
+and run the newer download the same way.
+
+### With Python
+
+If you have Python 3.11+, download
+[`install.py`](https://raw.githubusercontent.com/colton-mcgraw/kicad-librarian-mcp/main/install.py)
+and run it:
 
 ```bash
-git clone https://github.com/colton-mcgraw/kicad-librarian-mcp.git
-cd kicad-librarian-mcp
-python -m venv .venv
-# Windows:  .venv\Scripts\activate      Linux: source .venv/bin/activate
-pip install -e .
+python install.py
 ```
 
-Then copy `examples/config.toml` to
+### What the setup does
 
-* Windows: `%APPDATA%\kicad-librarian\config.toml`
-* Linux: `~/.config/kicad-librarian/config.toml`
-* macOS (untested): `~/Library/Application Support/kicad-librarian/config.toml`
+`install.py` installs the server into its own Python environment first; the app needs
+no such step. Either way the setup then asks where your libraries should live, shows
+what it is about to do, and:
 
-and set `library_root` to the folder holding your category libraries.
+* writes the config file (`%APPDATA%\kicad-librarian\config.toml` on Windows,
+  `~/.config/kicad-librarian/config.toml` on Linux);
+* creates the library folder with `symbols`, `footprints` and `3dmodels` inside;
+* defines a KiCad path variable (`MY_LIBS`) pointing at that folder and registers a
+  symbol and footprint library per category in KiCad's global library tables, so one
+  KiCad start picks them all up;
+* adds the server to Claude Desktop's `claude_desktop_config.json`, keeping your other
+  servers.
+
+Then start KiCad, quit Claude Desktop from its tray icon and start it again, and ask:
+*"Run library_status and audit my libraries."*
+
+The setup is safe to repeat: it only does what is still missing, checks everything
+before writing anything, and backs up each file it changes (KiCad's and Claude's under
+`.librarian-backups` next to the config file). It refuses to run while KiCad is open,
+because KiCad would overwrite the changes when it closes. Libraries already in the
+folder are registered rather than replaced.
+
+Options, for `python install.py ...` or `kicad-librarian-windows-x64.exe setup ...`
+(`--help` after `setup` lists them all):
+
+| Option | Effect |
+| --- | --- |
+| `--dry-run` | Show what would be done and stop |
+| `--library-root DIR` | Library folder (default `Documents/KiCad/my-libraries`) |
+| `--categories A,B,C` | Category libraries to create (`none` for none; default: the built-in set) |
+| `--var NAME` | Name of the KiCad path variable (default `MY_LIBS`) |
+| `--no-kicad` / `--no-claude` | Leave KiCad's or Claude Desktop's files alone |
+| `--yes` | Don't ask for confirmation |
+
+**Updating with Python:** quit Claude Desktop from the tray icon and run `python install.py` again.
+
+**From a checkout** (for development): `git clone` the repository and run its
+`install.py`; that installs the checkout in editable mode. Or do it by hand:
+`pip install -e .` in a virtual environment, then `python -m kicad_librarian setup`
+with that environment's Python. Claude Desktop is pointed at the Python that ran the
+setup, launched as `python -m kicad_librarian` rather than the `kicad-librarian-mcp`
+executable: on Windows a running `.exe` is locked, which would make updates fail.
+
+If `kicad-cli` isn't found automatically, set
+`kicad_cli = "C:/Program Files/KiCad/10.0/bin/kicad-cli.exe"` in the config.
 
 ### Distributor keys (optional)
 
 LCSC works without a key. For Mouser and DigiKey add keys to the `[mouser]` and
-`[digikey]` sections of the config (see `examples/config.toml`), or set
+`[digikey]` sections of the config (the setup leaves commented examples there), or set
 `MOUSER_API_KEY`, `DIGIKEY_CLIENT_ID` and `DIGIKEY_CLIENT_SECRET`.
 
 * **Mouser:** sign in to My Mouser and fill in the [Search API request form](https://www.mouser.com/api-search/).
@@ -153,47 +210,6 @@ LCSC works without a key. For Mouser and DigiKey add keys to the `[mouser]` and
 
 `library_status` shows which distributors are configured. Responses are cached for
 24 hours to stay inside the daily quotas.
-
-### Claude Desktop
-
-Edit Claude Desktop's config (Settings → Developer → Edit Config), which is
-`%APPDATA%\Claude\claude_desktop_config.json` on Windows and
-`~/.config/Claude/claude_desktop_config.json` on Linux:
-
-Windows:
-
-```json
-{
-  "mcpServers": {
-    "kicad-librarian": {
-      "command": "C:\\path\\to\\kicad-librarian-mcp\\.venv\\Scripts\\python.exe",
-      "args": ["-m", "kicad_librarian"]
-    }
-  }
-}
-```
-
-Linux:
-
-```json
-{
-  "mcpServers": {
-    "kicad-librarian": {
-      "command": "/path/to/kicad-librarian-mcp/.venv/bin/python",
-      "args": ["-m", "kicad_librarian"]
-    }
-  }
-}
-```
-
-Launching through the venv's Python (rather than `kicad-librarian-mcp.exe`) matters on
-Windows: a running `.exe` is locked, so `pip install -e .` fails while Claude Desktop is
-open. pip never rewrites `python.exe`, so updates install cleanly.
-
-Restart Claude Desktop, then ask: *"Run library_status and audit my libraries."*
-
-If `kicad-cli` isn't found automatically, set `kicad_cli = "C:/Program Files/KiCad/10.0/bin/kicad-cli.exe"`
-in the config.
 
 ## Example prompts
 
@@ -234,6 +250,14 @@ Tests use a fake KiCad config directory and never touch real libraries. A few te
 the real `kicad-cli` to confirm KiCad loads what the server writes; they are skipped when
 KiCad isn't installed.
 
+**Releases.** Pushing a tag `vX.Y.Z` that matches `__version__` runs
+`.github/workflows/release.yml`: it tests, builds the standalone executable on Windows,
+macOS and Linux with PyInstaller, smoke-tests each one, and publishes them with
+`install.py` and checksums as a GitHub release. Tags ending in `aN`, `bN` or `rcN` become
+pre-releases. "Run workflow" on the Actions page builds without publishing. To build
+locally: `pip install '.[build]'`, then
+`pyinstaller --onefile --name kicad-librarian --collect-data kicad_librarian packaging/app.py`.
+
 **Hot reload.** Start the server with `--reload` (`"args": ["-m", "kicad_librarian", "--reload"]`
 in the Claude Desktop config) or set `KICAD_LIBRARIAN_RELOAD=1`, and it runs under a
 supervisor that restarts it whenever a `.py` file in the package changes, so the next tool
@@ -245,7 +269,8 @@ restart into files an upgrade is still replacing.
 ## Licensing
 
 GPL-3.0-or-later, the same licence as KiCad (see LICENSE). LCSC import runs [easyeda2kicad](https://github.com/uPesy/easyeda2kicad.py)
-(AGPL-3.0) as a separate process; it is not linked into this code. PDF text uses
+(AGPL-3.0) as a separate process; it is not linked into this code. The release
+executables bundle it together with the other dependencies, each under its own licence. PDF text uses
 [pypdf](https://github.com/py-pdf/pypdf) (BSD). LCSC search
 uses the community [jlcsearch](https://jlcsearch.tscircuit.com) index. Both rely
 on unofficial endpoints that may change.

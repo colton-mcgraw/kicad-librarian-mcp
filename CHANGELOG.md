@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.0a1
 
-Preparing the first alpha.
+First alpha release.
 
 ### Changed
 
@@ -10,6 +10,7 @@ Preparing the first alpha.
   directly by default, so an upgrade can't restart it into half-replaced files.
   `KICAD_LIBRARIAN_NO_RELOAD` is no longer needed.
 * Licence changed from GPL-2.0 to GPL-3.0-or-later, matching KiCad.
+* `examples/config.toml` moved into the package as the template the setup writes.
 * The version is defined once, in `src/kicad_librarian/__init__.py`.
 
 ### Fixed
@@ -19,12 +20,20 @@ Preparing the first alpha.
 
 ### Added
 
+* `python -m kicad_librarian setup`: writes the config, creates the library folders,
+  defines KiCad's path variable, registers the category libraries and adds the server to
+  Claude Desktop's config. Repeatable, with backups and a dry run.
+* Standalone executables for Windows, macOS and Linux, built and published by a release
+  workflow when a version tag is pushed. They bundle Python and all dependencies, run
+  the setup when double-clicked, and install themselves for Claude Desktop to use.
+* `install.py`: one-file installer that creates the Python environment, installs the
+  server and runs the setup.
 * Every tool declares MCP hints: read-only, destructive, idempotent, open-world.
 * Tests for the tool layer, project-file writes, and (when KiCad is installed) loading
   generated boards, symbols and footprints with the real `kicad-cli`.
 * CI also runs on macOS and Python 3.14.
 
-## 0.1.0 (development history)
+## Development history
 
 * **Project setup profiles**: JLCPCB and PCBWay starters, capture / compare / apply,
   new projects and KiCad templates.

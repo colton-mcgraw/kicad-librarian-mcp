@@ -28,6 +28,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+build = ["pyinstaller>=6.10"]
 
 [project.urls]
 Repository = "https://github.com/colton-mcgraw/kicad-librarian-mcp"

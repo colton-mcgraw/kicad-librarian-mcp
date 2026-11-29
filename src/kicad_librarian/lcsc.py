@@ -27,6 +27,7 @@ from .config import FIELD_ALIASES, to_kicad_uri
 from .footprints import FootprintLib, load_footprint, set_models
 from .kicad_cli import check_symbol_lib, find_kicad_cli, upgrade_footprint_lib, upgrade_symbol_lib
 from .library import Librarian, LibraryError
+from .runtime import module_cmd
 from .symbols import SymbolLib, rename_symbol, safe_symbol_name, set_property
 
 JLCSEARCH_URL = "https://jlcsearch.tscircuit.com/components/list.json"
@@ -87,7 +88,7 @@ def search(query: str, limit: int = 20, base_url: str = JLCSEARCH_URL) -> list[d
 
 def run_easyeda2kicad(lcsc_id: str, out_base: Path, timeout: int = 180) -> str:
     """Run the converter; returns its log. Output: <out_base>.kicad_sym/.pretty/.3dshapes."""
-    cmd = [sys.executable, "-m", "easyeda2kicad", "--full", "--overwrite",
+    cmd = [*module_cmd("easyeda2kicad"), "--full", "--overwrite",
            "--lcsc_id", lcsc_id, "--output", str(out_base) + ".kicad_sym"]
     env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
     p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",

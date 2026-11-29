@@ -2,20 +2,19 @@
 # Windows: %APPDATA%\kicad-librarian\config.toml
 # Linux:   ~/.config/kicad-librarian/config.toml
 # (or point KICAD_LIBRARIAN_CONFIG at this file)
+#
+# `python -m kicad_librarian setup` writes this file with library_root filled in.
 
 kicad_version = "10.0"
 
 # The ONLY folder the server will write to. Your category libraries live here.
-library_root = "C:/Users/you/Documents/KiCad/my-libraries"     # Windows
-# library_root = "~/kicad/my-libraries"                         # Linux
+library_root = "@LIBRARY_ROOT@"
 
-# Optional, recommended if you use several machines: a KiCad path variable
-# that points at library_root. Define it FIRST in KiCad under
-# Preferences > Configure Paths (e.g. MY_LIBS = the library_root folder), then
-# uncomment this line. New library-table rows and 3D model paths then use
-# ${MY_LIBS}/... so the same libraries work on Windows and Linux.
+# A KiCad path variable that points at library_root (KiCad: Preferences >
+# Configure Paths; setup defines it for you). Library-table rows and 3D model
+# paths then use ${MY_LIBS}/... so the same libraries work on several machines.
 # If the variable isn't defined in KiCad, the server falls back to absolute paths.
-# library_root_var = "MY_LIBS"
+@LIBRARY_ROOT_VAR_LINE@
 
 # Layout used when creating a new category library
 symbols_subdir = "symbols"        # <root>/symbols/<Category>.kicad_sym

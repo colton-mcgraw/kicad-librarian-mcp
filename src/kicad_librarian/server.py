@@ -5,6 +5,7 @@ from __future__ import annotations
 import functools
 import os
 import logging
+import sys
 import traceback
 from pathlib import Path
 from typing import Literal
@@ -21,6 +22,7 @@ from .classify import classify
 from .config import kicad_config_dir, load_config, root_var_defined
 from .kicad_cli import check_footprint_lib, check_symbol_lib, find_kicad_cli
 from .library import Librarian, LibraryError
+from .runtime import setup_command
 from .search import search_footprints, search_symbols
 from .symbols import pin_list
 from . import create as creator
@@ -148,6 +150,10 @@ def library_status() -> dict:
             "overwritten the table while it was open): "
             + ", ".join(f"{u['kind']} '{u['nickname']}'" for u in unregistered)
             + ". register_libraries adds them back.")
+    if cfg.library_root is None:
+        warnings.append(
+            "library_root is not set, so nothing can be written. Ask the user to run the setup "
+            f"once in a terminal: {setup_command()}")
     if cfg.library_root and not user_sym:
         warnings.append(f"No registered symbol libraries are under library_root ({cfg.library_root}).")
     return {
@@ -620,14 +626,42 @@ def save_template(profile: str, template_name: str | None = None, dry_run: bool 
 
 
 def main() -> None:
-    """Entry point. Runs the server directly. For development, ``--reload`` (or
-    KICAD_LIBRARIAN_RELOAD=1) runs it under a supervisor that restarts it when the
-    code changes; that is off by default because an upgrade in progress would be
-    picked up half-written."""
-    import sys
+    """Entry point.
+
+    setup ...      one-time setup (installer.py)
+    --serve        run the MCP server (also the default when a client starts it)
+    --reload       development: run under a supervisor that restarts the server when the
+                   code changes (or KICAD_LIBRARIAN_RELOAD=1). Off by default because an
+                   upgrade in progress would be picked up half-written.
+    --version, --selftest
+
+    The standalone executable, started with no arguments from a terminal or by
+    double-clicking it, runs the setup: that is what a person wants, while a client
+    always starts it through pipes.
+    """
+    from . import runtime
     args = sys.argv[1:]
+    if args[:1] == ["--version"]:
+        print(f"kicad-librarian {__version__}")
+        return
+    if args[:1] == ["--selftest"]:
+        sys.exit(runtime.selftest())
+    if args[:1] == ["--run-module"] and len(args) > 1:
+        sys.exit(runtime.run_module(args[1], args[2:]))
+    if args[:1] == ["setup"]:
+        from .installer import main as setup_main
+        sys.exit(setup_main(args[1:]))
+    if runtime.FROZEN and not args and sys.stdin is not None and sys.stdin.isatty():
+        from .installer import main as setup_main
+        code = setup_main([])
+        try:
+            print()
+            input("Press Enter to close this window.")
+        except (EOFError, KeyboardInterrupt):
+            pass
+        sys.exit(code)
     reload = "--reload" in args or os.environ.get("KICAD_LIBRARIAN_RELOAD", "") not in ("", "0")
-    if "--serve" in args or not reload:
+    if "--serve" in args or not reload or runtime.FROZEN:
         mcp.run()
         return
     from .supervisor import run_supervised
